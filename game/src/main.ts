@@ -3888,6 +3888,7 @@ async function main() {
           crew.refuse();
           describe(nx, ny);
           showRefusal(tx, ty, result.reason ?? "Kan ikke bygge her");
+          info.innerHTML += `<br><strong class="warn">Tråkkemodus er på, så mannskapet går bare der det kan legge løype. Trykk T (X på spillkontrollen) for å gå fritt.</strong>`;
           if (result.reason?.startsWith("Ikke råd")) {
             info.innerHTML += `<br><strong class="warn">${result.reason}</strong>`;
           }
@@ -3911,6 +3912,9 @@ async function main() {
 
   const setTool = (t: Tool) => {
     tool = t;
+    if (t === "look") {
+      crew.building = false;
+    }
     toolMenu.hidden = true;
     clearPlan();
     refreshTrailheads();
@@ -4045,6 +4049,8 @@ async function main() {
     } else if (e.code === "KeyH" || e.key === "?") {
       help.hidden = !help.hidden;
     } else if (e.code === "Escape") {
+      crew.building = false;
+      refreshHud();
       help.hidden = true;
       showAccounts(false);
       showReport(false);
