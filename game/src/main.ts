@@ -4082,9 +4082,20 @@ async function main() {
       },
       press: () => {
         const p = crewOnScreen();
-        const r = app.canvas.getBoundingClientRect();
-        pressMap(p.x, p.y, r.left + p.x, r.top + p.y, 0, "mouse");
-        window.dispatchEvent(new PointerEvent("pointerup"));
+        const w = world.toLocal(p);
+        const picked = pickSubject(w.x, w.y);
+        if (picked) {
+          openInspect(picked);
+        } else if (tool === "look") {
+          const r = app.canvas.getBoundingClientRect();
+          pressMap(p.x, p.y, r.left + p.x, r.top + p.y, 0, "mouse");
+          window.dispatchEvent(new PointerEvent("pointerup"));
+        } else {
+          // As a tap on a phone: a plan to confirm, built out from the nearest track.
+          tapTile(crew.x, crew.y);
+          redrawTracks();
+          refreshHud();
+        }
       },
       zoom: zoomKey,
     },
