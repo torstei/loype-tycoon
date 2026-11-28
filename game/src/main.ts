@@ -50,6 +50,7 @@ import { findRoute, RouteGround } from "./route";
 import { Condition, CONDITION_NAMES, Crossing, CROSSING_NAMES, CrossingOption, crossingOptions, lineTiles, MIN_GROOMING_DEPTH, Obstacle, RAIL_LEVEL_CROSSING, roadTraffic, TILLER_DEPTH, TrackNetwork } from "./tracks";
 import { Weather, WEATHER_ICON } from "./weather";
 import { Precipitation, Whimsy } from "./whimsy";
+import { Gamepads } from "./gamepad";
 import "./style.css";
 
 type Tool = "look" | "build" | "remove" | "garage" | "koie" | "hytte";
@@ -177,6 +178,7 @@ function chosenMap(): string {
 async function main() {
   const debug = new URLSearchParams(location.search).has("debug");
   const start = debug ? null : new StartScreen();
+  const pads = new Gamepads();
   const updateCompact = () => document.documentElement.classList.toggle("compact", touchOnly() || innerWidth < COMPACT_BELOW);
   document.documentElement.classList.toggle("touch", touchOnly());
   /** The tool to fall back to: on a touchscreen one finger already pans, so looking around needs no tool of its own. */
@@ -3653,6 +3655,11 @@ async function main() {
         return;
       }
     }
+    pressMap(e.offsetX, e.offsetY, e.clientX, e.clientY, e.button, e.pointerType);
+  });
+  /** A press on the map at canvas point (sx, sy), client point (cx, cy). */
+  const pressMap = (sx: number, sy: number, cx: number, cy: number, button: number, pointerType: string) => {
+    const e = { offsetX: sx, offsetY: sy, clientX: cx, clientY: cy, button, pointerType };
     if (shooting) {
       if (e.button === 0) {
         aiming = true;
@@ -3741,7 +3748,7 @@ async function main() {
     } else {
       panning = { x: e.clientX, y: e.clientY };
     }
-  });
+  };
   /** Dragging the camera about in photo mode. */
   let aiming = false;
   window.addEventListener("pointerup", () => {
@@ -4057,6 +4064,32 @@ async function main() {
     }
     e.preventDefault();
   });
+
+  pads.attach(
+    {
+      context: () => (shooting && !shooting.snap ? (inspected?.kind === "snowcat" && inspected.groomer.steering ? "drive" : "photo") : "map"),
+      step: stepCrew,
+      pan: (dx, dy) => {
+        camera.pan(dx, dy);
+        const p = crewOnScreen();
+        const mx = app.screen.width * 0.1;
+        const my = app.screen.height * 0.1;
+        if (p.x < mx || p.y < my || p.x > app.screen.width - mx || p.y > app.screen.height - my) {
+          // The crew comes along, so A always acts on something in view.
+          [crew.x, crew.y] = tileAt(app.screen.width / 2, app.screen.height / 2);
+          describe(crew.x, crew.y);
+        }
+      },
+      press: () => {
+        const p = crewOnScreen();
+        const r = app.canvas.getBoundingClientRect();
+        pressMap(p.x, p.y, r.left + p.x, r.top + p.y, 0, "mouse");
+        window.dispatchEvent(new PointerEvent("pointerup"));
+      },
+      zoom: zoomKey,
+    },
+    () => showToast("🎮 Spillkontroll tilkoblet. Trykk <strong>View</strong>-knappen for å se hva knappene gjør."),
+  );
 
   const snapshot = (): SaveGame => ({
     format: SAVE_FORMAT,
