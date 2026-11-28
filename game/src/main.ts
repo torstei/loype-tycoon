@@ -3888,6 +3888,7 @@ async function main() {
           crew.refuse();
           describe(nx, ny);
           showRefusal(tx, ty, result.reason ?? "Kan ikke bygge her");
+          info.innerHTML += `<br><strong class="warn">Tråkkemodus er på, så mannskapet går bare der det kan legge løype. Trykk T (X på spillkontrollen) for å gå fritt.</strong>`;
           if (result.reason?.startsWith("Ikke råd")) {
             info.innerHTML += `<br><strong class="warn">${result.reason}</strong>`;
           }
@@ -3911,6 +3912,9 @@ async function main() {
 
   const setTool = (t: Tool) => {
     tool = t;
+    if (t === "look") {
+      crew.building = false;
+    }
     toolMenu.hidden = true;
     clearPlan();
     refreshTrailheads();
@@ -4045,6 +4049,8 @@ async function main() {
     } else if (e.code === "KeyH" || e.key === "?") {
       help.hidden = !help.hidden;
     } else if (e.code === "Escape") {
+      crew.building = false;
+      refreshHud();
       help.hidden = true;
       showAccounts(false);
       showReport(false);
@@ -4082,9 +4088,20 @@ async function main() {
       },
       press: () => {
         const p = crewOnScreen();
-        const r = app.canvas.getBoundingClientRect();
-        pressMap(p.x, p.y, r.left + p.x, r.top + p.y, 0, "mouse");
-        window.dispatchEvent(new PointerEvent("pointerup"));
+        const w = world.toLocal(p);
+        const picked = pickSubject(w.x, w.y);
+        if (picked) {
+          openInspect(picked);
+        } else if (tool === "look") {
+          const r = app.canvas.getBoundingClientRect();
+          pressMap(p.x, p.y, r.left + p.x, r.top + p.y, 0, "mouse");
+          window.dispatchEvent(new PointerEvent("pointerup"));
+        } else {
+          // As a tap on a phone: a plan to confirm, built out from the nearest track.
+          tapTile(crew.x, crew.y);
+          redrawTracks();
+          refreshHud();
+        }
       },
       zoom: zoomKey,
     },
