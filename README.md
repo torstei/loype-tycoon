@@ -11,6 +11,8 @@ Real places, invented organisations.
 - `game/` — the game: TypeScript, PixiJS, Vite.
 - `tools/mapgen/` — turns OpenStreetMap and Kartverket elevation data into a tile map.
 - `game/public/maps/` — generated maps (committed, so the game runs without the Python tooling).
+- `models/` — 3D models in [sculta](https://github.com/wrong-nebula/sculta), packed into the game by
+  scripts in `tools/` (the output is committed, so building the game does not need sculta).
 
 The Hakadal map covers 10×10 km. The detailed landscape is drawn in chunks of 50×50 tiles as
 they come into view, and the least recently seen are dropped again, so a large map neither
@@ -224,6 +226,11 @@ a "HUSK DIESEL" note and a pennant from 1982). The lens can be taken over by
 hand: drag in the preview to turn and tilt, roll the wheel over it (or − / +) to zoom from 1× to
 6×, or use the arrow keys; Auto goes back to the automatic framing. Enter takes the picture. It can then be shared in the group, as a post from the club, or downloaded. Trees right by
 the camera and in the line of sight are left out, so the subject is never hidden behind a spruce.
+
+The snowcat in a picture is a 3D model (`models/snowcat/snowcat.sculta`): it faces the way the
+machine is going, sits tilted on the slope under it, and is shaded by the sun, with its lamps,
+beacon and tail lights lit after dark. After changing the model, rebuild
+`game/src/snowcat-data.ts` with `SCULTA=/path/to/sculta tools/pack_snowcat.py`.
 
 ### Seasons
 

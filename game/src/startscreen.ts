@@ -175,6 +175,16 @@ const Ø_CROOKED = -10;
 /** By now everything has stopped moving. */
 export const START_SCREEN_SECONDS = 10.5;
 const GROUND = 312;
+/** Drawing units per metre of the snowcat model, and where on the model its blade meets the T. */
+const CAT_SCALE = 28;
+const BLADE_FRONT = 2.63;
+/** The top of the exhaust pipe, in drawing units from the blade. */
+const EXHAUST = [(-1.6 - BLADE_FRONT) * CAT_SCALE, -2.4 * CAT_SCALE];
+const CAT_RED = "#c8342b";
+const RED_INK = "#5b1712";
+const INK = "#2b2f36";
+const STEEL = "#aeb6c0";
+const STEEL_DARK = "#6f7883";
 /** The T's crossbar pops up, spins and comes down on the T again, askew: letter units, seconds and degrees. */
 const FLY = { height: 150, time: 1.1, drift: 6, spin: 720 + 14 };
 const T_LEAN = 8;
@@ -324,26 +334,48 @@ export class StartScreen {
     const teamShout = shout(scene, "Manu! Nanook! Vent!");
     const teamStart = N.x + N.w * N.scale * 0.45;
 
-    // Gamle Gunnar, facing right, drawn round the front of his blade at ground level.
+    // Gamle Gunnar's snowcat, facing right: the side of the 3D model (models/snowcat/snowcat.sculta), drawn
+    // round the front of its blade at ground level. `m` takes the model's metres (x forward, z up) to the drawing.
     const cat = el("g", {}, scene);
     const catBody = el("g", {}, cat);
-    el("rect", { x: -128, y: -20, width: 18, height: 14, rx: 3, fill: "#8a939e", stroke: "#2b2f36", "stroke-width": 2 }, catBody);
-    el("rect", { x: -112, y: -24, width: 92, height: 24, rx: 12, fill: "#2b2f36" }, catBody);
-    const wheelX = [-100, -78, -56, -34];
-    const wheels = wheelX.map((wx) => {
+    const m = (x: number, z: number) => `${((x - BLADE_FRONT) * CAT_SCALE).toFixed(1)} ${(-z * CAT_SCALE).toFixed(1)}`;
+    const shape = (pts: [number, number][], fill: string, stroke = INK, width = 2.5) =>
+      el("path", { d: `M${pts.map(([x, z]) => m(x, z)).join(" L")}Z`, fill, stroke, "stroke-width": width, "stroke-linejoin": "round" }, catBody);
+    const rod = (x0: number, z0: number, x1: number, z1: number, r: number, colour = INK) =>
+      el("path", { d: `M${m(x0, z0)} L${m(x1, z1)}`, stroke: colour, "stroke-width": r * 2 * CAT_SCALE, "stroke-linecap": "round" }, catBody);
+    const box = (x0: number, z0: number, x1: number, z1: number, fill: string, stroke = INK, width = 2) =>
+      shape([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], fill, stroke, width);
+    // Behind: tiller on its arm, the rubber finisher, and the track setter on its links.
+    rod(-1.7, 0.7, -2.25, 0.6, 0.09);
+    rod(-2.85, 0.36, -3.9, 0.42, 0.05, STEEL_DARK);
+    box(-4.475, 0.05, -3.725, 0.27, STEEL);
+    box(-3.96, 0.36, -3.84, 0.48, STEEL);
+    shape([[-2.85, 0.28], [-2.89, 0.36], [-3.7, 0.05], [-3.65, 0.0]], "#1c1d21");
+    shape([[-2.1, 0.12], [-2.17, 0.55], [-2.43, 0.74], [-2.75, 0.66], [-2.89, 0.3], [-2.85, 0.12]], CAT_RED, RED_INK);
+    // In front: the blade on its push arm.
+    rod(1.6, 0.55, 2.41, 0.45, 0.06);
+    shape([[2.3, 0.04], [2.53, 0.06], [2.63, 0.3], [2.6, 0.62], [2.47, 0.88], [2.38, 0.86], [2.5, 0.6], [2.53, 0.32], [2.45, 0.14], [2.27, 0.11]], STEEL);
+    // Tracks, road wheels and fender.
+    shape([[-1.9, 0.25], [-1.65, 0], [1.55, 0], [1.95, 0.35], [1.88, 0.78], [1.62, 0.95], [-1.62, 0.95], [-1.9, 0.72]], "#2b2f36", "#17191d");
+    const wheelX = [-1.25, -0.42, 0.42, 1.25].map((x) => (x - BLADE_FRONT) * CAT_SCALE);
+    const wheels = wheelX.map(() => {
       const wg = el("g", {}, catBody);
-      el("circle", { r: 8, fill: "#6f7883" }, wg);
-      el("rect", { x: -1.5, y: -7, width: 3, height: 14, fill: "#2b2f36" }, wg);
+      el("circle", { r: 0.31 * CAT_SCALE, fill: "#8a939e", stroke: "#17191d", "stroke-width": 1.5 }, wg);
+      el("rect", { x: -1.5, y: -0.24 * CAT_SCALE, width: 3, height: 0.48 * CAT_SCALE, fill: "#2b2f36" }, wg);
       return wg;
     });
-    el("rect", { x: -108, y: -50, width: 82, height: 28, rx: 5, fill: "#c8342b", stroke: "#5b1712", "stroke-width": 2.5 }, catBody);
-    el("rect", { x: -78, y: -82, width: 46, height: 34, rx: 5, fill: "#c8342b", stroke: "#5b1712", "stroke-width": 2.5 }, catBody);
-    el("rect", { x: -60, y: -76, width: 22, height: 20, rx: 3, fill: "#bfe3ff", stroke: "#5b1712", "stroke-width": 2 }, catBody);
-    el("circle", { cx: -66, cy: -66, r: 5, fill: "#f2c9a0" }, catBody);
-    el("rect", { x: -72, y: -73, width: 12, height: 4, rx: 2, fill: "#1f5fd1" }, catBody);
-    el("rect", { x: -60, y: -90, width: 10, height: 8, rx: 3, fill: "#ffb020", stroke: "#6b4705", "stroke-width": 1.5 }, catBody);
-    el("rect", { x: -100, y: -64, width: 5, height: 16, fill: "#4a4f57" }, catBody);
-    el("path", { d: "M-24 -46 Q-2 -40 0 -6 L-8 0 L-26 -10 Z", fill: "#e8a417", stroke: "#6b4705", "stroke-width": 2.5, "stroke-linejoin": "round" }, catBody);
+    box(-1.95, 0.96, 1.95, 1.04, "#3a3f48");
+    // Bonnet and cab, the exhaust behind the cab, Gunnar at the wheel, and the lights.
+    rod(-1.6, 1.1, -1.6, 2.35, 0.05, "#4a4f57");
+    shape([[0.5, 1.04], [2.05, 1.04], [2.12, 1.42], [1.9, 1.72], [0.5, 1.75]], CAT_RED, RED_INK);
+    shape([[-1.5, 1.04], [0.62, 1.04], [0.62, 1.75], [0.3, 2.7], [-1.42, 2.7], [-1.5, 2.6]], CAT_RED, RED_INK);
+    shape([[-1.3, 1.86], [0.605, 1.86], [0.355, 2.6], [-1.3, 2.6]], "#bfe3ff", RED_INK, 2);
+    el("circle", { cx: (-0.05 - BLADE_FRONT) * CAT_SCALE, cy: -2.17 * CAT_SCALE, r: 0.2 * CAT_SCALE, fill: "#f2c9a0" }, catBody);
+    box(-0.27, 2.3, 0.15, 2.38, "#1f5fd1", "none");
+    box(-1.55, 2.7, 0.45, 2.8, CAT_RED, RED_INK);
+    box(0.11, 2.8, 0.29, 2.92, "#3a3f48");
+    box(-1.0, 2.8, -0.8, 2.98, "#ffb020", "#6b4705", 1.5);
+    box(2.06, 1.29, 2.13, 1.43, "#fff6d8", INK, 1.5);
     const puffs = [0, 1, 2].map(() => el("circle", { r: 6, fill: "#aab4bf", opacity: 0 }, cat));
     const catShout = shout(scene, "Oi sann!");
     const backShout = shout(scene, "Sånn ja!");
@@ -455,12 +487,12 @@ export class StartScreen {
       const facing = t < RETURN ? 1 : -1;
       const flick = t > TOSS && t < Ø_BACK ? Math.sin(((t - TOSS) / (Ø_BACK - TOSS)) * Math.PI) * -5 : 0;
       cat.setAttribute("transform", `translate(${x} ${GROUND - bounce}) scale(${facing} 1)`);
-      catBody.setAttribute("transform", `rotate(${rear + flick} -110 0)`);
-      wheels.forEach((w, i) => w.setAttribute("transform", `translate(${wheelX[i]} -12) rotate(${x * 2.2})`));
+      catBody.setAttribute("transform", `rotate(${rear + flick} ${(-1.9 - BLADE_FRONT) * CAT_SCALE} 0)`);
+      wheels.forEach((w, i) => w.setAttribute("transform", `translate(${wheelX[i]} ${-0.42 * CAT_SCALE}) rotate(${x * 2.2})`));
       puffs.forEach((p, i) => {
         const age = (t * 1.6 + i / 3) % 1;
-        p.setAttribute("cx", String(-97 - age * 30));
-        p.setAttribute("cy", String(-66 - age * 30));
+        p.setAttribute("cx", String(EXHAUST[0] - age * 30));
+        p.setAttribute("cy", String(EXHAUST[1] - age * 30));
         p.setAttribute("r", String(4 + age * 9));
         p.setAttribute("opacity", String((1 - age) * 0.7));
       });
