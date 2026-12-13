@@ -1,0 +1,84 @@
+# Trail groomer for Løype Tycoon: blade in front, tiller, finisher and track setter behind.
+# Z up, facing +x, metres; tracks rest on z = 0, centred between them. +y is the machine's left.
+# tools/pack_snowcat.py turns it into game/src/snowcat-data.ts.
+
+track_y = 1.3
+track_w = 0.85
+
+def _limb(x0, y0, z0, x1, y1, z1, r, segs) = cyl(r, sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) + (z1 - z0) * (z1 - z0)), segs=segs, z0=0)
+  | rot(-deg(asin((y1 - y0) / sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) + (z1 - z0) * (z1 - z0)))), 0, 0)
+  | rot(0, deg(atan2(x1 - x0, z1 - z0)), 0)
+  | move(x0, y0, z0)
+
+# --- running gear --------------------------------------------------------------
+tracks = [extrude2d([(-1.9, 0.25), (-1.65, 0.0), (1.55, 0.0), (1.95, 0.35), (1.88, 0.78), (1.62, 0.95), (-1.62, 0.95), (-1.9, 0.72)],
+                    -track_w / 2, track_w / 2) | rot(90, 0, 0) | move(0, s * track_y, 0) for s in [-1, 1]]
+  | mat("track", color=(0.17, 0.17, 0.19), roughness=0.9)
+
+wheels = [cyl(0.31, 0.05, segs=16, axis=y, at=(x, s * (track_y + track_w / 2 + 0.025), 0.42)) for (s, x) in [(-1, -1.25), (-1, -0.42), (-1, 0.42), (-1, 1.25), (1, -1.25), (1, -0.42), (1, 0.42), (1, 1.25)]]
+  | mat("wheel", color=(0.62, 0.63, 0.66), metallic=0.4, roughness=0.5)
+
+# --- body ------------------------------------------------------------------------
+chassis = box(3.5, 1.7, 0.6, at=(-0.05, 0, 0.75))
+  | mat("paint", color=(0.84, 0.27, 0.13), roughness=0.45)
+
+fenders = box(3.9, 3.62, 0.08, at=(0, 0, 1.0))
+  | mat("trim", color=(0.25, 0.25, 0.28), roughness=0.7)
+
+bonnet = extrude2d([(0.5, 1.04), (2.05, 1.04), (2.12, 1.42), (1.9, 1.72), (0.5, 1.75)], -0.95, 0.95) | rot(90, 0, 0)
+  | mat("paint", color=(0.84, 0.27, 0.13), roughness=0.45)
+
+cab = extrude2d([(-1.5, 1.04), (0.62, 1.04), (0.62, 1.75), (0.3, 2.7), (-1.42, 2.7), (-1.5, 2.6)], -1.05, 1.05) | rot(90, 0, 0)
+  | mat("paint", color=(0.84, 0.27, 0.13), roughness=0.45)
+
+roof = box(2.0, 2.2, 0.1, at=(-0.55, 0, 2.75)) | bevel(vertical, 0.08, segs=2)
+  | mat("paint", color=(0.84, 0.27, 0.13), roughness=0.45)
+
+# Glass a little proud of the cab: windscreen and side windows in one, and the back window.
+windows = extrude2d([(-1.3, 1.86), (0.605, 1.86), (0.355, 2.6), (-1.3, 2.6)], -1.065, 1.065) | rot(90, 0, 0)
+  | mat("glass", color=(0.12, 0.16, 0.22), roughness=0.1)
+
+rear_window = box(0.03, 1.6, 0.6, at=(-1.505, 0, 2.22))
+  | mat("glass", color=(0.12, 0.16, 0.22), roughness=0.1)
+
+light_bar = box(0.18, 1.7, 0.12, at=(0.2, 0, 2.86))
+  | mat("trim", color=(0.25, 0.25, 0.28), roughness=0.7)
+
+roof_lamps = [box(0.03, 0.22, 0.08, at=(0.3, y, 2.86)) for y in [-0.6, -0.2, 0.2, 0.6]]
+  | mat("lamp", color=(0.98, 0.97, 0.9), roughness=0.2)
+
+head_lamps = [box(0.04, 0.3, 0.14, at=(2.1, y, 1.36)) for y in [-0.6, 0.6]]
+  | mat("lamp", color=(0.98, 0.97, 0.9), roughness=0.2)
+
+beacon = cyl(0.1, 0.16, segs=12, at=(-0.9, 0, 2.8), z0=2.8)
+  | mat("beacon", color=(1.0, 0.6, 0.12), roughness=0.3)
+
+tail_lamps = [box(0.04, 0.26, 0.14, at=(-1.82, y, 0.85)) for y in [-0.6, 0.6]]
+  | mat("tail", color=(0.9, 0.08, 0.06), roughness=0.3)
+
+# --- blade in front ------------------------------------------------------------------
+blade = extrude2d([(2.30, 0.04), (2.53, 0.06), (2.63, 0.3), (2.60, 0.62), (2.47, 0.88), (2.38, 0.86), (2.50, 0.6), (2.53, 0.32), (2.45, 0.14), (2.27, 0.11)],
+                  -2.0, 2.0) | rot(90, 0, 0)
+  | mat("steel", color=(0.68, 0.7, 0.74), metallic=0.5, roughness=0.4)
+
+push_arms = [_limb(1.6, s * 0.6, 0.55, 2.41, s * 0.8, 0.45, 0.06, 8) for s in [-1, 1]]
+  | mat("trim", color=(0.25, 0.25, 0.28), roughness=0.7)
+
+# --- tiller, finisher and track setter behind ------------------------------------------
+tiller_arm = _limb(-1.7, 0, 0.7, -2.25, 0, 0.6, 0.09, 8)
+  | mat("trim", color=(0.25, 0.25, 0.28), roughness=0.7)
+
+tiller = extrude2d([(-2.10, 0.12), (-2.17, 0.55), (-2.43, 0.74), (-2.75, 0.66), (-2.89, 0.3), (-2.85, 0.12)], -1.85, 1.85) | rot(90, 0, 0)
+  | mat("paint", color=(0.84, 0.27, 0.13), roughness=0.45)
+
+finisher = extrude2d([(-2.85, 0.28), (-2.89, 0.36), (-3.70, 0.05), (-3.65, 0.0)], -1.85, 1.85) | rot(90, 0, 0)
+  | mat("rubber", color=(0.1, 0.1, 0.11), roughness=0.9)
+
+setter_bar = box(0.12, 2.4, 0.12, at=(-3.9, 0, 0.42))
+  | mat("steel", color=(0.68, 0.7, 0.74), metallic=0.5, roughness=0.4)
+
+setter_links = [_limb(-2.85, s * 0.85, 0.36, -3.9, s * 0.85, 0.42, 0.04, 8) for s in [-1, 1]]
+  | mat("steel", color=(0.68, 0.7, 0.74), metallic=0.5, roughness=0.4)
+
+track_setters = [box(0.75, 0.36, 0.22, at=(-4.1, s * 0.85, 0.16)) for s in [-1, 1]]
+  | mat("steel", color=(0.68, 0.7, 0.74), metallic=0.5, roughness=0.4)

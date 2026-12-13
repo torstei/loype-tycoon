@@ -1,6 +1,7 @@
 import { GameMap } from "./map";
 import { hash } from "./render";
 import { Flag, Terrain } from "./terrain";
+import { Part, SNOWCAT, SNOWCAT_CAB, SNOWCAT_DASH, SNOWCAT_LIGHTS, SNOWCAT_SEAT, SNOWCAT_WINDOWS, type Vec3 } from "./snowcat";
 import { Condition, TrackNetwork } from "./tracks";
 
 /** What a ground-level photo shows: where the camera stands, what it looks at, and the light. */
@@ -11,6 +12,8 @@ export interface Figure {
   y: number;
   colour?: number;
   cars?: [number, number, number][];
+  /** The way a snowcat faces, in radians on the map (x east, y south); without it, away from the camera. */
+  heading?: number;
 }
 
 export interface GroundShot {
@@ -32,7 +35,8 @@ export interface GroundShot {
   /** Camera height above the ground in metres: a skier's eyes unless a driver's seat says otherwise. */
   eye?: number;
   /** Seen from a driver's seat: the frame, wiper and dashboard of the cab round the picture. */
-  cab?: { kind: "train" | "snowcat"; window: "front" | "left" | "right" };
+  /** heading: the way a snowcat faces, which its cab turns with when the driver looks about. */
+  cab?: { kind: "train" | "snowcat"; window: "front" | "left" | "right"; heading?: number };
   /** Coloured Christmas lights on a house tile. */
   festive?: [number, number];
   /** A photo taken to show off the weather: facing the sun, with rays and a lens flare. */
@@ -616,6 +620,64 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
   const glows: { mx: number; my: number; mz: number; colour: RGB; size: number }[] = [];
   /** Others closer than this, in metres, would fill the frame or stand in the driver's lap. */
   const NEAREST_OTHER = 4;
+  /**
+   * A snowcat standing at a map point facing `heading`, tilted with the ground under it unless `level`:
+   * `world` takes a point on the model to the map, and `draw` puts it in the picture, without its cab
+   * from inside. Seen from its own seat it stays level, as the camera cannot lean with it.
+   */
+  const snowcatAt = (mx: number, my: number, heading: number, level = false) => {
+    const ground = elevAt(mx, my);
+    const [ux, uy] = [Math.cos(heading), Math.sin(heading)];
+    // The model's left: map y runs south, so a quarter turn anticlockwise on the map.
+    const [lx, ly] = [uy, -ux];
+    const [, slopeE, slopeS] = level ? [0, 0, 0] : surface(mx, my);
+    const world = (a: number, b: number, z: number): Vec3 => {
+      const wx = mx + ux * a + lx * b;
+      const wy = my + uy * a + ly * b;
+      return [wx, wy, ground + z + slopeE * (wx - mx) + slopeS * (wy - my)];
+    };
+    const draw = (inside: boolean) => {
+      const { positions: pos, indices: idx, colours, flags } = SNOWCAT;
+      const pts = Array.from({ length: pos.length / 3 }, (_, i) => world(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]));
+      const cams = pts.map(([x, y, z]) => toCam(x, y, z));
+      for (let t = 0; t < idx.length / 3; t++) {
+        if (inside && flags[t] & Part.CAB) {
+          continue;
+        }
+        const [a, b, d] = [pts[idx[t * 3]], pts[idx[t * 3 + 1]], pts[idx[t * 3 + 2]]];
+        const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+        // The map's axes (east, south, up) turn the other way from the model's, so the outward normal is e2 × e1.
+        let n = [e2[1] * e1[2] - e2[2] * e1[1], e2[2] * e1[0] - e2[0] * e1[2], e2[0] * e1[1] - e2[1] * e1[0]];
+        const len = Math.hypot(n[0], n[1], n[2]) || 1;
+        n = n.map((v) => v / len);
+        if (n[0] * (a[0] - cx) + n[1] * (a[1] - cy) + n[2] * (a[2] - eye) > 0) {
+          continue;
+        }
+        const base: RGB = [colours[t * 3], colours[t * 3 + 1], colours[t * 3 + 2]];
+        const light = 0.6 + 0.3 * Math.max(0, n[0] * sun.x + n[1] * sun.y + n[2] * sun.z) + 0.1 * Math.max(0, n[2]);
+        const colour = flags[t] & Part.LAMP && night > 0.3 ? base : tone(scale(base, light));
+        triangle(cams[idx[t * 3]], cams[idx[t * 3 + 1]], cams[idx[t * 3 + 2]], colour);
+      }
+      if (night > 0.2) {
+        const glow = (p: Vec3, colour: RGB, size: number) => {
+          const [gx, gy, gz] = world(...p);
+          glows.push({ mx: gx, my: gy, mz: gz, colour, size });
+        };
+        for (const p of SNOWCAT_LIGHTS.head) {
+          glow(p, [255, 244, 210], 0.2);
+        }
+        if (!inside) {
+          for (const p of SNOWCAT_LIGHTS.tail) {
+            glow(p, [255, 40, 30], 0.12);
+          }
+          glow(SNOWCAT_LIGHTS.beacon, [255, 150, 40], 0.18);
+        }
+        glows.push({ mx: mx + ux * 9, my: my + uy * 9, mz: ground + 0.3, colour: [255, 240, 200], size: 1.6 });
+      }
+    };
+    return { world, draw };
+  };
   const drawFigure = (subject: Figure) => {
     const mx = subject.x * TILE;
     const my = subject.y * TILE;
@@ -697,30 +759,7 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
         ellipse(0, 1.61, 0.125, 0.09, [240, 200, 40], true);
         ellipse(0, 1.72, 0.05, 0.05, [250, 250, 250], true);
       } else if (subject.kind === "snowcat") {
-        const red: RGB = [214, 70, 34];
-        const belt: RGB = [46, 46, 52];
-        for (const s of [-1, 1]) {
-          rounded(s * 1.75 - 0.55, 0.05, s * 1.75 + 0.55, 1.25, 0.4, belt, true);
-          for (let j = 0; j < 4; j++) {
-            rounded(s * 1.75 - 0.4, 0.3 + j * 0.24, s * 1.75 + 0.4, 0.36 + j * 0.24, 0.03, [92, 92, 100]);
-          }
-        }
-        rounded(-1.3, 0.75, 1.3, 1.95, 0.3, red, true);
-        rounded(-1.0, 1.75, 1.0, 2.95, 0.35, scale(red, 0.92), true);
-        rounded(-0.75, 2.05, 0.75, 2.75, 0.18, night > 0.3 ? [170, 140, 96] : [70, 96, 130], true);
-        ellipse(0, 3.05, 0.14, 0.12, [255, 160, 40], true);
-        rounded(-1.85, 0.1, 1.85, 0.55, 0.2, [150, 150, 158], true);
-        rounded(-1.8, 0.0, 1.8, 0.14, 0.06, [205, 210, 220], true);
-        for (const s of [-1, 1]) {
-          ellipse(s * 1.0, 1.45, 0.12, 0.1, [230, 40, 30], true);
-        }
-        if (night > 0.2) {
-          for (const side of [-1.0, 1.0]) {
-            glows.push({ mx: mx + rx * side, my: my + ry * side, mz: ground + 1.45, colour: [255, 40, 30], size: 0.12 });
-          }
-          glows.push({ mx, my, mz: ground + 3.05, colour: [255, 150, 40], size: 0.18 });
-          glows.push({ mx: mx + fx * 9, my: my + fy * 9, mz: ground + 0.3, colour: [255, 240, 200], size: 1.6 });
-        }
+        snowcatAt(mx, my, subject.heading ?? Math.atan2(fy, fx)).draw(false);
       } else if (subject.kind === "train") {
         const body = tone([176, 36, 42]);
         const glass: RGB = night > 0.3 ? [255, 214, 130] : tone([46, 56, 74]);
@@ -780,6 +819,11 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
   if (shot.subject) {
     drawFigure(shot.subject);
   }
+  // From a snowcat's seat, the machine itself round the driver: bonnet, lamps and all but the cab.
+  const ownCat = shot.cab?.kind === "snowcat" && shot.cab.heading !== undefined
+    ? snowcatAt(cx - Math.cos(shot.cab.heading) * SNOWCAT_SEAT[0], cy - Math.sin(shot.cab.heading) * SNOWCAT_SEAT[0], shot.cab.heading, true)
+    : null;
+  ownCat?.draw(true);
 
   // After dark: street lamps, outside lights, and Christmas lights.
   if (night > 0.3) {
@@ -873,7 +917,39 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
   vignette.addColorStop(1, "rgba(0, 0, 0, 0.35)");
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, W, H);
-  if (shot.cab) {
+  if (ownCat) {
+    const CLIP = 0.05;
+    const toScreen = (p: { x: number; y: number; z: number }): [number, number] => {
+      const q = project(p);
+      return [q.sx, q.sy];
+    };
+    drawSnowcatCab(ctx, {
+      poly: (pts) => {
+        // Cut off what lies behind the eye before projecting.
+        const cam = pts.map((p) => toCam(...ownCat.world(...p)));
+        const out: { x: number; y: number; z: number }[] = [];
+        cam.forEach((a, i) => {
+          const b = cam[(i + 1) % cam.length];
+          if (a.z >= CLIP) {
+            out.push(a);
+          }
+          if (a.z >= CLIP !== b.z >= CLIP) {
+            const t = (CLIP - a.z) / (b.z - a.z);
+            out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: CLIP });
+          }
+        });
+        return out.map(toScreen);
+      },
+      point: (p) => {
+        const c = toCam(...ownCat.world(...p));
+        if (c.z < CLIP) {
+          return null;
+        }
+        const [x, y] = toScreen(c);
+        return { x, y, k: FOCAL / c.z };
+      },
+    }, night);
+  } else if (shot.cab) {
     drawCab(ctx, shot.cab, night);
   }
   return canvas;
@@ -1071,4 +1147,171 @@ function drawCab(ctx: CanvasRenderingContext2D, cab: NonNullable<GroundShot["cab
   ctx.font = "bold 7px sans-serif";
   ctx.fillText("1982", 3, 9);
   ctx.restore();
+}
+
+/** Where the snowcat's cab lands in the picture: a polygon on the model, or a point and its pixels per metre. */
+interface CabView {
+  poly: (pts: Vec3[]) => [number, number][];
+  point: (p: Vec3) => { x: number; y: number; k: number } | null;
+}
+
+/**
+ * The inside of the snowcat's cab round the view, from where its windows and Gunnar's things sit on
+ * the model: it turns with the machine, not with the driver's head.
+ */
+function drawSnowcatCab(ctx: CanvasRenderingContext2D, view: CabView, night: number) {
+  const dark = night > 0.5;
+  const interior = dark ? "#14171c" : "#2c3139";
+  const trim = dark ? "#1f232a" : "#474e59";
+  const edge = dark ? "#0b0d10" : "#1b1e23";
+  const path = (pts: [number, number][]) => {
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+  };
+  const windows = SNOWCAT_WINDOWS.map(view.poly).filter((w) => w.length > 2);
+
+  // The side mirrors are outside the glass, so the frame goes over them.
+  for (const m of SNOWCAT_CAB.mirrors) {
+    const p = view.point(m);
+    const top = view.point([m[0], m[1], m[2] + 0.34]);
+    if (p && top) {
+      ctx.fillStyle = "#15171b";
+      ctx.beginPath();
+      ctx.roundRect(p.x - p.k * 0.09, top.y, p.k * 0.18, p.y - top.y, p.k * 0.03);
+      ctx.fill();
+      ctx.fillStyle = dark ? "#2d3440" : "#8fa4b8";
+      ctx.beginPath();
+      ctx.roundRect(p.x - p.k * 0.07, top.y + p.k * 0.02, p.k * 0.14, p.y - top.y - p.k * 0.04, p.k * 0.02);
+      ctx.fill();
+    }
+  }
+
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  windows.forEach(path);
+  ctx.fillStyle = interior;
+  ctx.fill("evenodd");
+  ctx.beginPath();
+  windows.forEach(path);
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  // A faint sheen on the glass.
+  ctx.save();
+  ctx.beginPath();
+  windows.forEach(path);
+  ctx.clip();
+  ctx.globalAlpha = dark ? 0.04 : 0.08;
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.moveTo(W * 0.6, 0);
+  ctx.lineTo(W * 0.6 + 60, 0);
+  ctx.lineTo(W * 0.45 + 60, H);
+  ctx.lineTo(W * 0.45, H);
+  ctx.fill();
+  ctx.restore();
+
+  const [w0, w1] = SNOWCAT_CAB.wiper.map(view.point);
+  if (w0 && w1) {
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#111317";
+    ctx.lineWidth = Math.max(2, w0.k * 0.012);
+    ctx.beginPath();
+    ctx.moveTo(w0.x, w0.y);
+    ctx.lineTo(w1.x, w1.y);
+    ctx.stroke();
+  }
+
+  const dash = view.poly(SNOWCAT_DASH);
+  if (dash.length > 2) {
+    ctx.beginPath();
+    path(dash);
+    ctx.fillStyle = trim;
+    ctx.fill();
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  for (const l of SNOWCAT_CAB.levers) {
+    const base = view.point(l);
+    const top = view.point([l[0], l[1], SNOWCAT_CAB.leverTop]);
+    if (base && top) {
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#121418";
+      ctx.lineWidth = top.k * 0.025;
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(top.x, top.y);
+      ctx.stroke();
+      ctx.fillStyle = "#c8281e";
+      ctx.beginPath();
+      ctx.arc(top.x, top.y, top.k * 0.03, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const gauge = view.point(SNOWCAT_CAB.gauge);
+  if (gauge) {
+    const r = gauge.k * 0.055;
+    ctx.fillStyle = dark ? "#2a3a2a" : "#e8e4d8";
+    ctx.beginPath();
+    ctx.arc(gauge.x, gauge.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.strokeStyle = dark ? "#9cff9c" : "#c0281e";
+    ctx.beginPath();
+    ctx.moveTo(gauge.x, gauge.y);
+    ctx.lineTo(gauge.x + Math.cos(-0.9) * r * 0.8, gauge.y + Math.sin(-0.9) * r * 0.8);
+    ctx.stroke();
+  }
+
+  const note = view.point(SNOWCAT_CAB.note);
+  if (note) {
+    ctx.save();
+    ctx.translate(note.x, note.y);
+    ctx.rotate(-0.08);
+    ctx.scale(note.k / 400, note.k / 400);
+    ctx.fillStyle = dark ? "#8f8a3a" : "#f5e663";
+    ctx.fillRect(-24, -18, 48, 34);
+    ctx.fillStyle = "#333";
+    ctx.font = "bold 9px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("HUSK", 0, -4);
+    ctx.fillText("DIESEL", 0, 8);
+    ctx.restore();
+  }
+
+  const thermos = view.point(SNOWCAT_CAB.thermos);
+  const thermosTop = view.point([SNOWCAT_CAB.thermos[0], SNOWCAT_CAB.thermos[1], SNOWCAT_CAB.thermos[2] + 0.22]);
+  if (thermos && thermosTop) {
+    const w = thermos.k * 0.08;
+    ctx.fillStyle = dark ? "#6d737c" : "#b8bec8";
+    ctx.beginPath();
+    ctx.roundRect(thermos.x - w / 2, thermosTop.y, w, thermos.y - thermosTop.y, w * 0.25);
+    ctx.fill();
+    ctx.fillStyle = "#c8281e";
+    ctx.fillRect(thermos.x - w / 2, thermosTop.y - w * 0.2, w, w * 0.45);
+  }
+
+  const pennant = view.point(SNOWCAT_CAB.pennant);
+  if (pennant) {
+    ctx.save();
+    ctx.translate(pennant.x, pennant.y);
+    ctx.rotate(0.25);
+    ctx.scale(pennant.k / 400, pennant.k / 400);
+    ctx.fillStyle = "#c8281e";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(44, 0);
+    ctx.lineTo(0, 22);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 7px sans-serif";
+    ctx.fillText("1982", 3, 9);
+    ctx.restore();
+  }
 }

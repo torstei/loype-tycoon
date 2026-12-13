@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from "pixi.js";
+import { SNOWCAT_SEAT } from "./snowcat";
 import { Camera, OVERVIEW_BELOW } from "./camera";
 import { dayLabel, EARLIEST_SEASON_END, FIRST_SEASON, GameClock, holiday, isWeekend, MAX_SEASON_DAYS, seasonName, setSeason, SPEEDS, weekday } from "./clock";
 import { meetingHtml, rating, seasonEdition, SeasonSummary, settleSummer, Summer, summarise, summerHtml } from "./season";
@@ -1640,7 +1641,7 @@ async function main() {
     const chance = (p: number) => Math.random() < p;
     const working = fleet.groomers.find((g) => g.state === "grooming" && g.groomedTonight > 15);
     if (working && (h >= 21 || h < 5) && since("groomed") > 14 && chance(0.35)) {
-      post("groomed", working.tile, { km: (working.groomedTonight * map.tileSize) / 1000, driver: working.name }, viewAlongTrack(working.px, working.py, { kind: "snowcat", x: working.px, y: working.py }));
+      post("groomed", working.tile, { km: (working.groomedTonight * map.tileSize) / 1000, driver: working.name }, viewAlongTrack(working.px, working.py, { kind: "snowcat", x: working.px, y: working.py, heading: working.facing }));
       return;
     }
     if (tracks.size === 0) {
@@ -1757,7 +1758,7 @@ async function main() {
   /** Where the driver sits and which way the vehicle faces, for the views from the cab. */
   const driverSeat = (s: Subject): { at: [number, number]; facing: number; eye: number } | null => {
     if (s.kind === "snowcat") {
-      return s.groomer.state === "home" ? null : { at: [s.groomer.px, s.groomer.py], facing: s.groomer.looking, eye: 2.7 };
+      return s.groomer.state === "home" ? null : { at: [s.groomer.px, s.groomer.py], facing: s.groomer.looking, eye: SNOWCAT_SEAT[2] };
     }
     if (s.kind === "train" && whimsy.train) {
       const lead = whimsy.train.carriages()[0];
@@ -1812,7 +1813,7 @@ async function main() {
       return { kind: "skier", x: at[0], y: at[1], colour: s.skier.jacket };
     }
     if (s.kind === "snowcat") {
-      return { kind: "snowcat", x: at[0], y: at[1] };
+      return { kind: "snowcat", x: at[0], y: at[1], heading: s.groomer.facing };
     }
     const f = whimsy.train!.facing;
     const cars = whimsy.train!.carriages().map((c): [number, number, number] => [c.x / PX, c.y / PX, Math.cos(c.angle - f) < 0 ? c.angle + Math.PI : c.angle]);
@@ -1848,7 +1849,7 @@ async function main() {
         camera: [sx, sy],
         target: [sx + Math.cos(a) * 4, sy + Math.sin(a) * 4],
         eye: seat.eye,
-        cab: { kind: inspected.kind, window: mode },
+        cab: { kind: inspected.kind, window: mode, heading: inspected.kind === "snowcat" ? inspected.groomer.facing : undefined },
         zoom: shooting.zoom ?? 1,
         tilt: shooting.tilt,
       };
