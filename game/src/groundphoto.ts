@@ -2,6 +2,7 @@ import { GameMap } from "./map";
 import { hash } from "./render";
 import { Flag, Terrain } from "./terrain";
 import { Part, SNOWCAT, SNOWCAT_CAB, SNOWCAT_DASH, SNOWCAT_LIGHTS, SNOWCAT_SEAT, SNOWCAT_WINDOWS, type Vec3 } from "./snowcat";
+import { OUTFIT_BIT, Role, SKIER_HEADLAMP, strideFrame, type Outfit } from "./skiermodel";
 import { Condition, TrackNetwork } from "./tracks";
 
 /** What a ground-level photo shows: where the camera stands, what it looks at, and the light. */
@@ -12,8 +13,12 @@ export interface Figure {
   y: number;
   colour?: number;
   cars?: [number, number, number][];
-  /** The way a snowcat faces, in radians on the map (x east, y south); without it, away from the camera. */
+  /** The way a snowcat or skier faces, in radians on the map (x east, y south). */
   heading?: number;
+  /** A skier's hat, kind and phase of the stride, as on the map. */
+  hat?: number;
+  outfit?: Outfit;
+  stride?: number;
 }
 
 export interface GroundShot {
@@ -621,11 +626,10 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
   /** Others closer than this, in metres, would fill the frame or stand in the driver's lap. */
   const NEAREST_OTHER = 4;
   /**
-   * A snowcat standing at a map point facing `heading`, tilted with the ground under it unless `level`:
-   * `world` takes a point on the model to the map, and `draw` puts it in the picture, without its cab
-   * from inside. Seen from its own seat it stays level, as the camera cannot lean with it.
+   * Where a model stands: at a map point facing `heading`, tilted with the ground under it unless
+   * `level`. `world` takes a point on the model (x forward, y left, z up) to the map.
    */
-  const snowcatAt = (mx: number, my: number, heading: number, level = false) => {
+  const placeModel = (mx: number, my: number, heading: number, level = false) => {
     const ground = elevAt(mx, my);
     const [ux, uy] = [Math.cos(heading), Math.sin(heading)];
     // The model's left: map y runs south, so a quarter turn anticlockwise on the map.
@@ -636,29 +640,43 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
       const wy = my + uy * a + ly * b;
       return [wx, wy, ground + z + slopeE * (wx - mx) + slopeS * (wy - my)];
     };
-    const draw = (inside: boolean) => {
-      const { positions: pos, indices: idx, colours, flags } = SNOWCAT;
-      const pts = Array.from({ length: pos.length / 3 }, (_, i) => world(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]));
-      const cams = pts.map(([x, y, z]) => toCam(x, y, z));
-      for (let t = 0; t < idx.length / 3; t++) {
-        if (inside && flags[t] & Part.CAB) {
-          continue;
-        }
-        const [a, b, d] = [pts[idx[t * 3]], pts[idx[t * 3 + 1]], pts[idx[t * 3 + 2]]];
-        const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        const e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
-        // The map's axes (east, south, up) turn the other way from the model's, so the outward normal is e2 × e1.
-        let n = [e2[1] * e1[2] - e2[2] * e1[1], e2[2] * e1[0] - e2[0] * e1[2], e2[0] * e1[1] - e2[1] * e1[0]];
-        const len = Math.hypot(n[0], n[1], n[2]) || 1;
-        n = n.map((v) => v / len);
-        if (n[0] * (a[0] - cx) + n[1] * (a[1] - cy) + n[2] * (a[2] - eye) > 0) {
-          continue;
-        }
-        const base: RGB = [colours[t * 3], colours[t * 3 + 1], colours[t * 3 + 2]];
-        const light = 0.6 + 0.3 * Math.max(0, n[0] * sun.x + n[1] * sun.y + n[2] * sun.z) + 0.1 * Math.max(0, n[2]);
-        const colour = flags[t] & Part.LAMP && night > 0.3 ? base : tone(scale(base, light));
-        triangle(cams[idx[t * 3]], cams[idx[t * 3 + 1]], cams[idx[t * 3 + 2]], colour);
+    return { world, ground, ux, uy };
+  };
+  /**
+   * A model's triangles, shaded by the sun. `colourOf` gives a triangle's colour, or null to leave it
+   * out; `lit` ones shine after dark.
+   */
+  const drawMesh = (world: (a: number, b: number, z: number) => Vec3, pos: Float32Array, idx: Uint16Array, colourOf: (t: number) => RGB | null, lit: (t: number) => boolean = () => false) => {
+    const pts = Array.from({ length: pos.length / 3 }, (_, i) => world(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]));
+    const cams = pts.map(([x, y, z]) => toCam(x, y, z));
+    for (let t = 0; t < idx.length / 3; t++) {
+      const base = colourOf(t);
+      if (!base) {
+        continue;
       }
+      const [a, b, d] = [pts[idx[t * 3]], pts[idx[t * 3 + 1]], pts[idx[t * 3 + 2]]];
+      const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+      // The map's axes (east, south, up) turn the other way from the model's, so the outward normal is e2 × e1.
+      let n = [e2[1] * e1[2] - e2[2] * e1[1], e2[2] * e1[0] - e2[0] * e1[2], e2[0] * e1[1] - e2[1] * e1[0]];
+      const len = Math.hypot(n[0], n[1], n[2]) || 1;
+      n = n.map((v) => v / len);
+      if (n[0] * (a[0] - cx) + n[1] * (a[1] - cy) + n[2] * (a[2] - eye) > 0) {
+        continue;
+      }
+      const light = 0.6 + 0.3 * Math.max(0, n[0] * sun.x + n[1] * sun.y + n[2] * sun.z) + 0.1 * Math.max(0, n[2]);
+      triangle(cams[idx[t * 3]], cams[idx[t * 3 + 1]], cams[idx[t * 3 + 2]], lit(t) && night > 0.3 ? base : tone(scale(base, light)));
+    }
+  };
+  /**
+   * A snowcat facing `heading`: `draw` puts it in the picture, without its cab when seen from inside.
+   * Seen from its own seat it stays level, as the camera cannot lean with it.
+   */
+  const snowcatAt = (mx: number, my: number, heading: number, level = false) => {
+    const { world, ground, ux, uy } = placeModel(mx, my, heading, level);
+    const draw = (inside: boolean) => {
+      const { positions, indices, colours, flags } = SNOWCAT;
+      drawMesh(world, positions, indices, (t) => (inside && flags[t] & Part.CAB ? null : [colours[t * 3], colours[t * 3 + 1], colours[t * 3 + 2]]), (t) => !!(flags[t] & Part.LAMP));
       if (night > 0.2) {
         const glow = (p: Vec3, colour: RGB, size: number) => {
           const [gx, gy, gz] = world(...p);
@@ -677,6 +695,34 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
       }
     };
     return { world, draw };
+  };
+  /** A cross-country skier in their own colours, facing `heading` at a moment of the stride. */
+  const drawSkier = (mx: number, my: number, heading: number, look: { jacket: RGB; hat: RGB; outfit: Outfit; stride: number }) => {
+    const { world } = placeModel(mx, my, heading);
+    const frame = strideFrame(look.stride);
+    const bit = OUTFIT_BIT[look.outfit];
+    const trousers: RGB | null = look.outfit === "racer" ? look.jacket : null;
+    drawMesh(world, frame.positions, frame.indices, (t) => {
+      if (!(frame.kinds[t] & bit)) {
+        return null;
+      }
+      const role = frame.roles[t];
+      if (role === Role.JACKET) {
+        return look.jacket;
+      }
+      if (role === Role.HAT) {
+        return look.hat;
+      }
+      if (role === Role.TROUSERS && trousers) {
+        return trousers;
+      }
+      return [frame.colours[t * 3], frame.colours[t * 3 + 1], frame.colours[t * 3 + 2]];
+    });
+    // After dark everyone on the track wears a headlamp, as on the map.
+    if (night > 0.3) {
+      const [gx, gy, gz] = world(...SKIER_HEADLAMP);
+      glows.push({ mx: gx, my: gy, mz: gz, colour: [255, 248, 220], size: 0.09 });
+    }
   };
   const drawFigure = (subject: Figure) => {
     const mx = subject.x * TILE;
@@ -740,24 +786,14 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
         }, colour, seam);
 
       if (subject.kind === "skier") {
-        const jacket = hex(subject.colour ?? 0xc8342b);
-        const trousers: RGB = [44, 48, 64];
-        const pole: RGB = [70, 74, 84];
-        for (const s of [-1, 1]) {
-          capsule(s * 0.12, -0.02, s * 0.1, 0.22, 0.045, [200, 44, 40]);
-        }
-        for (const s of [-1, 1]) {
-          capsule(s * 0.42, 0.02, s * 0.33, 0.92, 0.025, pole);
-        }
-        capsule(-0.11, 0.06, -0.09, 0.82, 0.085, trousers);
-        capsule(0.11, 0.1, 0.09, 0.82, 0.085, trousers, true);
-        rounded(-0.23, 0.78, 0.23, 1.42, 0.14, jacket, true);
-        for (const s of [-1, 1]) {
-          capsule(s * 0.2, 1.3, s * 0.33, 0.95, 0.065, scale(jacket, 0.85), true);
-        }
-        ellipse(0, 1.55, 0.115, 0.13, [232, 192, 160], true);
-        ellipse(0, 1.61, 0.125, 0.09, [240, 200, 40], true);
-        ellipse(0, 1.72, 0.05, 0.05, [250, 250, 250], true);
+        // Without a heading of their own, three-quarters on to the camera.
+        const seed = Math.floor(subject.x * 131 + subject.y * 71);
+        drawSkier(mx, my, subject.heading ?? Math.atan2(fy, fx) + 2.4, {
+          jacket: hex(subject.colour ?? 0xc8342b),
+          hat: hex(subject.hat ?? [0xc8342b, 0x2f5fb0, 0xf2c12e, 0xffffff][seed & 3]),
+          outfit: subject.outfit ?? "fitness",
+          stride: subject.stride ?? 1.3,
+        });
       } else if (subject.kind === "snowcat") {
         snowcatAt(mx, my, subject.heading ?? Math.atan2(fy, fx)).draw(false);
       } else if (subject.kind === "train") {

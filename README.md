@@ -232,6 +232,12 @@ machine is going, sits tilted on the slope under it, and is shaded by the sun, w
 beacon and tail lights lit after dark. After changing the model, rebuild
 `game/src/snowcat-data.ts` with `SCULTA=/path/to/sculta tools/pack_snowcat.py`.
 
+Skiers in a picture are a 3D model too (`models/skier/skier.sculta`), in classic diagonal stride:
+each faces the way they are skiing, at the moment of the stride the map shows, in their own jacket
+and hat. The søndagsfamilie carries a backpack and a bobble hat, the mosjonist a beanie, and the
+lycraløper a suit in one colour, a headband and sunglasses; after dark they all wear headlamps.
+`tools/pack_skier.py` rebuilds `game/src/skier-data.ts`.
+
 ### Seasons
 
 From 1 March, the season ends on the first night when hardly any track has snow left to ski on,

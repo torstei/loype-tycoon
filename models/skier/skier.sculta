@@ -1,0 +1,115 @@
+# Cross-country skier in classic diagonal stride, for Løype Tycoon's photos.
+# Z up, facing +x, metres; skis on z = 0, +y is the skier's left. Angles in degrees.
+# Prepend the stride: lead = 1 has the left leg forward, -1 the right, 0 the legs passing.
+# tools/pack_skier.py builds game/src/skier-data.ts from all three.
+
+ankle_h = 0.1
+thigh_l = 0.44
+shin_l = 0.44
+torso_l = 0.52
+uarm_l = 0.29
+farm_l = 0.27
+pole_l = 1.42
+shoulder_w = 0.19
+foot_y = 0.085
+lean = 16
+
+def _limb(x0, y0, z0, x1, y1, z1, r, segs) = cyl(r, sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) + (z1 - z0) * (z1 - z0)), segs=segs, z0=0)
+  | rot(-deg(asin((y1 - y0) / sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) + (z1 - z0) * (z1 - z0)))), 0, 0)
+  | rot(0, deg(atan2(x1 - x0, z1 - z0)), 0)
+  | move(x0, y0, z0)
+
+# --- legs: w from -1 (pushed back) to 1 (forward); the left leg has w = lead, the right -lead ---
+def _ta(w) = 2.5 + 22.5 * w
+def _sa(w) = -13.5 + 21.5 * w
+def _leg(w) = thigh_l * cos(rad(_ta(w))) + shin_l * cos(rad(_sa(w)))
+hx = 0
+hz = ankle_h + max(_leg(lead), _leg(-lead))
+def _kx(w) = hx + thigh_l * sin(rad(_ta(w)))
+def _kz(w) = hz - thigh_l * cos(rad(_ta(w)))
+def _ax(w) = _kx(w) + shin_l * sin(rad(_sa(w)))
+def _az(w) = _kz(w) - shin_l * cos(rad(_sa(w)))
+def _fz(w) = _az(w) - ankle_h
+
+# --- arms: v = -w, the arm opposite the forward leg swings forward ---
+sx = hx + torso_l * sin(rad(lean))
+sz = hz + torso_l * cos(rad(lean))
+def _ua(v) = 7.5 + 47.5 * v
+def _fa(v) = 10 + 60 * v
+def _ex(v) = sx + uarm_l * sin(rad(_ua(v)))
+def _ez(v) = sz - uarm_l * cos(rad(_ua(v)))
+def _wx(v) = _ex(v) + farm_l * sin(rad(_fa(v)))
+def _wz(v) = _ez(v) - farm_l * cos(rad(_fa(v)))
+# The pole reaches from the grip to the snow, or a little above it on the way back.
+def _tipz(v) = 0.075 - 0.075 * v
+def _pa(v) = acos(clamp((_wz(v) + 0.05 - _tipz(v)) / pole_l, -1, 1))
+def _px(v) = _wx(v) - pole_l * sin(_pa(v))
+
+# --- parts --------------------------------------------------------------------------------
+skis = [extrude2d([(-1.0, 0.0), (0.85, 0.0), (0.95, 0.02), (1.02, 0.06), (1.0, 0.07), (0.93, 0.04), (0.85, 0.018), (-1.0, 0.018)], -0.0225, 0.0225)
+        | rot(90, 0, 0) | move(_ax(lead * s), s * foot_y, _fz(lead * s)) for s in [-1, 1]]
+  | mat("ski", color=(0.8, 0.16, 0.12), roughness=0.3)
+
+boots = [box(0.27, 0.09, 0.11, at=(_ax(lead * s) + 0.05, s * foot_y, _fz(lead * s) + 0.075)) | bevel(vertical, 0.03, segs=2) for s in [-1, 1]]
+  | mat("boot", color=(0.14, 0.14, 0.16), roughness=0.5)
+
+shins = [_limb(_ax(lead * s), s * foot_y, _az(lead * s), _kx(lead * s), s * foot_y, _kz(lead * s), 0.055, 8) for s in [-1, 1]]
+  | mat("pants", color=(0.14, 0.2, 0.24), roughness=0.8)
+
+knees = [sphere(0.06, segs=8, at=(_kx(lead * s), s * foot_y, _kz(lead * s))) for s in [-1, 1]]
+  | mat("pants", color=(0.14, 0.2, 0.24), roughness=0.8)
+
+thighs = [_limb(_kx(lead * s), s * foot_y, _kz(lead * s), hx, s * 0.09, hz, 0.075, 8) for s in [-1, 1]]
+  | mat("pants", color=(0.14, 0.2, 0.24), roughness=0.8)
+
+pelvis = sphere(0.14, segs=10) | scale(0.95, 1.15, 0.8) | move(hx, 0, hz)
+  | mat("pants", color=(0.14, 0.2, 0.24), roughness=0.8)
+
+chest = _limb(hx, 0, hz, sx, 0, sz, 0.13, 10) | scale(1, 1.3, 1)
+  | mat("jacket", color=(0.78, 0.2, 0.17), roughness=0.7)
+
+shoulders = [sphere(0.07, segs=8, at=(sx, s * shoulder_w, sz)) for s in [-1, 1]]
+  | mat("jacket", color=(0.78, 0.2, 0.17), roughness=0.7)
+
+upper_arms = [_limb(sx, s * shoulder_w, sz, _ex(-lead * s), s * (shoulder_w + 0.02), _ez(-lead * s), 0.05, 8) for s in [-1, 1]]
+  | mat("jacket", color=(0.78, 0.2, 0.17), roughness=0.7)
+
+forearms = [_limb(_ex(-lead * s), s * (shoulder_w + 0.02), _ez(-lead * s), _wx(-lead * s), s * (shoulder_w + 0.04), _wz(-lead * s), 0.043, 8) for s in [-1, 1]]
+  | mat("jacket", color=(0.78, 0.2, 0.17), roughness=0.7)
+
+gloves = [sphere(0.045, segs=8) | scale(1.2, 1, 1) | move(_wx(-lead * s), s * (shoulder_w + 0.04), _wz(-lead * s)) for s in [-1, 1]]
+  | mat("glove", color=(0.12, 0.12, 0.14), roughness=0.6)
+
+poles = [_limb(_wx(-lead * s), s * (shoulder_w + 0.04), _wz(-lead * s) + 0.05, _px(-lead * s), s * (shoulder_w + 0.07), _tipz(-lead * s), 0.008, 6) for s in [-1, 1]]
+  | mat("pole", color=(0.2, 0.2, 0.22), metallic=0.6, roughness=0.3)
+
+baskets = [cyl(0.035, 0.006, segs=8, at=(_px(-lead * s) + 0.06 * sin(_pa(-lead * s)), s * (shoulder_w + 0.07), _tipz(-lead * s) + 0.06), z0=_tipz(-lead * s) + 0.06) for s in [-1, 1]]
+  | mat("pole", color=(0.2, 0.2, 0.22), metallic=0.6, roughness=0.3)
+
+nx = sx + 0.1 * sin(rad(lean - 20))
+nz = sz + 0.1 * cos(rad(lean - 20))
+neck = _limb(sx, 0, sz - 0.05, nx, 0, nz, 0.048, 8)
+  | mat("skin", color=(0.9, 0.72, 0.58), roughness=0.6)
+
+hcx = nx + 0.02
+hcz = nz + 0.085
+head = sphere(0.095, segs=12, at=(hcx, 0, hcz))
+  | mat("skin", color=(0.9, 0.72, 0.58), roughness=0.6)
+
+# Hats: a knitted beanie (with a bobble for the Sunday family), a headband and glasses for the racer.
+beanie = revolve([(0, 0), (0.104, 0), (0.104, 0.03), (0.095, 0.07), (0.075, 0.105), (0.04, 0.125), (0, 0.13)], segs=12)
+  | move(hcx - 0.005, 0, hcz + 0.005)
+  | mat("hat", color=(0.18, 0.37, 0.69), roughness=0.9)
+
+bobble = sphere(0.04, segs=8, at=(hcx - 0.01, 0, hcz + 0.15))
+  | mat("hat", color=(0.18, 0.37, 0.69), roughness=0.9)
+
+headband = cyl(0.1, 0.045, segs=12, at=(hcx, 0, hcz + 0.01), z0=hcz + 0.01)
+  | mat("hat", color=(0.18, 0.37, 0.69), roughness=0.9)
+
+glasses = _limb(hcx + 0.075, -0.075, hcz - 0.005, hcx + 0.075, 0.075, hcz - 0.005, 0.022, 8)
+  | mat("glasses", color=(0.08, 0.08, 0.1), metallic=0.5, roughness=0.15)
+
+backpack = box(0.16, 0.26, 0.3) | bevel(vertical, 0.04, segs=2) | rot(0, lean, 0)
+  | move(hx + 0.3 * sin(rad(lean)) - 0.17 * cos(rad(lean)), 0, hz + 0.3 * cos(rad(lean)) + 0.17 * sin(rad(lean)))
+  | mat("backpack", color=(0.3, 0.36, 0.28), roughness=0.8)

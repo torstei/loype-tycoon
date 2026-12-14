@@ -1,4 +1,5 @@
 import { Container, Graphics, Text } from "pixi.js";
+import type { Outfit } from "./skiermodel";
 import { GameClock, holiday, isWeekend, sunTimes } from "./clock";
 import { GameMap } from "./map";
 import { PX } from "./render";
@@ -235,6 +236,7 @@ export class Skier {
   /** Fixes the made-up details shown about this skier. */
   readonly seed = Math.floor(Math.random() * 1_000_000);
   readonly jacket: number;
+  readonly hat: number;
   px: number;
   py: number;
   private target: [number, number];
@@ -268,7 +270,8 @@ export class Skier {
     private readonly goal: number,
   ) {
     this.jacket = pick(kind.jacket);
-    this.sprite = new SkierSprite(this.jacket, pick([0xc8342b, 0x2f5fb0, 0xf2c12e, 0xffffff, 0x3aa35a]), kind.scale);
+    this.hat = pick([0xc8342b, 0x2f5fb0, 0xf2c12e, 0xffffff, 0x3aa35a]);
+    this.sprite = new SkierSprite(this.jacket, this.hat, kind.scale);
     this.px = start[0] + 0.5;
     this.py = start[1] + 0.5;
     this.target = start;
@@ -431,6 +434,12 @@ export class Skier {
     const nx = -Math.sin(this.shownHeading) * this.lane;
     const ny = Math.cos(this.shownHeading) * this.lane;
     this.sprite.root.position.set(this.px * PX + nx, this.py * PX + 2 + ny);
+  }
+
+  /** How the skier stands for a photo: which kind, the way they face on the map, and how far into a stride. */
+  get photoPose(): { outfit: Outfit; heading: number; stride: number } {
+    const outfit = (Object.keys(KINDS) as Outfit[]).find((k) => KINDS[k] === this.kind) ?? "fitness";
+    return { outfit, heading: this.shownHeading, stride: this.stride };
   }
 
   /** A beam on the snow ahead and the lamp itself, drawn above the night overlay. */
