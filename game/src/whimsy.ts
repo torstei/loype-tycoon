@@ -1,6 +1,7 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { GameMap } from "./map";
 import { carriageFrame, TRAIN_MAP } from "./modelsprites";
+import { houseAt } from "./buildings";
 import { hash, housePosition, PX } from "./render";
 import { remoteness } from "./remote";
 import { Flag, Terrain } from "./terrain";
@@ -546,7 +547,8 @@ export class Whimsy {
       for (let tx = 0; tx < map.width; tx++) {
         if (map.has(tx, ty, Flag.Building) && !map.has(tx, ty, Flag.Road | Flag.LargeBuilding) && hash(tx, ty, 90) < 0.18) {
           const h = housePosition(tx, ty);
-          this.chimneys.push({ x: h.x + 10.7, y: h.y - 14, phase: hash(tx, ty, 91) });
+          const [x, y] = houseAt(tx, ty, h.x, h.y).chimney;
+          this.chimneys.push({ x, y: y - 3, phase: hash(tx, ty, 91) });
         }
       }
     }
