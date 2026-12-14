@@ -43,6 +43,7 @@ import { askCrossing } from "./crossing";
 import { Alpine, CHAIRLIFT_PRICE } from "./alpine";
 import { GroundShot, groundPhoto, sunDirection } from "./groundphoto";
 import { nightLights, streetLamps } from "./lights";
+import { sunAt } from "./sun";
 import { Julehus, LIGHTS_DOWN_DAY } from "./christmas";
 import { AlbumPhoto, albumHtml, keepInAlbum, seasonMap } from "./album";
 import { feedHtml, personName, Post, PostKind, writePost } from "./feed";
@@ -149,11 +150,17 @@ const TOOL_ICONS: Record<Tool, string> = { look: "👀", build: "⛷", remove: B
 const TOOL_NAMES: Record<Tool, string> = { look: "Se deg rundt", build: "Bygg løype", remove: "Riv løype", garage: "Bygg garasje", koie: "Bygg dugnadskoie", hytte: "Bygg betjent hytte" };
 /** Below this window width (or on a touch-only device) the tools move to a bar at the bottom. */
 const COMPACT_BELOW = 760;
+/** How dark the sun's shadows lie on the map, and how much of that is left under cloud. */
+const SHADOW_STRENGTH = 0.34;
+const OVERCAST_SHADOW = 0.25;
+/** Sun height, in radians, over which shadows fade in after sunrise and out before sunset. */
+const SHADOW_FADE_IN = (2 * Math.PI) / 180;
 const BAR_HIDDEN = "loype-tycoon:bar-hidden";
 const FLEET_PANEL = "loype-tycoon:fleet-panel";
 /** The vehicles, or the buildings: garages with their waffle stands, cabins and lifts. They share the corner of the screen, one at a time. */
 type FleetTab = "vehicles" | "buildings";
 const AUTO_OPEN = "loype-tycoon:auto-open:";
+const NO_SHADOWS = "loype-tycoon:no-shadows";
 /** On a phone the tile info goes away by itself, since there is no pointer leaving to hide it. */
 const COMPACT_INFO_MS = 5000;
 /** How far a finger may move, in screen pixels, and still count as a tap. */
@@ -283,6 +290,15 @@ async function main() {
   const night = new Graphics();
   const lightsWorld = new Container();
   const townLights = nightLights(map);
+  let shadowStrength = 0;
+  /** The sun's shadows cost a few milliseconds a frame while the sun moves; a slow machine can do without. */
+  let shadowsOn = (() => {
+    try {
+      return localStorage.getItem(NO_SHADOWS) !== "1";
+    } catch {
+      return true;
+    }
+  })();
   const julehus = new Julehus(region.christmasHouse);
   lightsWorld.addChild(townLights, julehus.lights, alpine.lights, crowd.lights, fleet.lights, whimsy.bubbleLayer, skijorer.bubble, crowd.bubbles);
   const precipitation = new Precipitation();
@@ -473,6 +489,11 @@ async function main() {
     calendar();
     const darkness = 1 - clock.daylight();
     townLights.alpha = Math.min(1, Math.max(0, (darkness - 0.2) / 0.5));
+    const sun = sunAt(clock.day, clock.hourOfDay);
+    const sunUp = Math.min(1, Math.max(0, sun.altitude / SHADOW_FADE_IN));
+    const overcast = weather.precipRate > 0 ? OVERCAST_SHADOW : 1;
+    shadowStrength += ((shadowsOn ? SHADOW_STRENGTH * sunUp * overcast : 0) - shadowStrength) * Math.min(1, dt * 2);
+    chunks.setSun(sun, shadowStrength < 0.005 ? 0 : shadowStrength);
     night.clear().rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x0b1a3a, alpha: darkness * 0.5 });
     lightsWorld.position.copyFrom(world.position);
     lightsWorld.scale.copyFrom(world.scale);
@@ -4297,6 +4318,7 @@ async function main() {
         <button data-menu="import">Hent fra fil</button>
         <button data-menu="new" class="danger">Nytt spill</button>
       </div>
+      <label class="auto-open"><input type="checkbox" data-setting="shadows" ${shadowsOn ? "checked" : ""}> Skygger fra sola (slå av hvis spillet går tregt)</label>
       <input type="file" accept=".json,application/json" hidden>
       <p class="note"></p>`;
   };
@@ -4346,6 +4368,15 @@ async function main() {
   });
   menu.addEventListener("change", async (e) => {
     const input = e.target as HTMLInputElement;
+    if (input.dataset.setting === "shadows") {
+      shadowsOn = input.checked;
+      try {
+        localStorage.setItem(NO_SHADOWS, shadowsOn ? "" : "1");
+      } catch {
+        // Not remembered between visits; it still applies for now.
+      }
+      return;
+    }
     const file = input.files?.[0];
     if (!file) {
       return;

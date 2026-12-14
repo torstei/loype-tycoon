@@ -4,6 +4,9 @@ A gently satirical ski-trail tycoon game set in the forests north of Oslo. Plan,
 groom cross-country tracks, keep the skiers happy, and survive rival trail clubs, thaw
 in January and people driving their cars in your tracks.
 
+**▶ [Play it in the browser](https://torstei.github.io/loype-tycoon/)** — no install; it runs on a
+computer, a tablet or a phone.
+
 Real places, invented organisations.
 
 ## Layout
@@ -166,6 +169,12 @@ Clicking a lift (or a lift station with the build tool) shows it. The longest
 lift, Olaheisen, can become a chair-lift if the club chips in 400 000 kr: its top station then becomes
 a trailhead, and while the lifts run, cross-country skiers ride up and set off from track laid there,
 on the high ground where the snow comes first and stays longest.
+
+By day the sun moves along its real path for Hakadal, low in the south in December and higher
+into spring, and casts shadows on the map: hills shade the ground behind them, slopes turned
+from the sun lie dim, and trees, houses, buildings and lamp posts cast shadows away from it. The
+shadows fade out under cloud and at night. They are drawn again, a chunk at a time, as the sun
+moves; the game menu can turn them off for a slow machine.
 
 ### The Christmas house
 

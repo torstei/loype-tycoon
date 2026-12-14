@@ -73,7 +73,7 @@ export function landscapeFields(map: GameMap): LandscapeFields {
  * winter without it. Everything random is keyed to global pixel and tile positions, so
  * neighbouring rectangles meet without seams.
  */
-export function renderLandscape(map: GameMap, rect: TileRect, fields: LandscapeFields, ground?: Ground): HTMLCanvasElement {
+export function renderLandscape(map: GameMap, rect: TileRect, fields: LandscapeFields, ground?: Ground, standing?: Standing): HTMLCanvasElement {
   const W = rect.w * PX;
   const H = rect.h * PX;
   const ox = rect.x * PX;
@@ -170,9 +170,29 @@ export function renderLandscape(map: GameMap, rect: TileRect, fields: LandscapeF
   ctx.translate(-ox, -oy);
   drawSlopes(map, ctx, rect, fields.slope);
   drawLines(map, ctx, LINE_STYLES, PX, rect);
-  drawSprites(map, ctx, cls, rect, fields, ground);
+  if (!standing) {
+    drawSprites(map, ctx, ctx, cls, rect, fields, ground);
+    ctx.restore();
+    return canvas;
+  }
+  const above = document.createElement("canvas");
+  above.width = W;
+  above.height = H;
+  const actx = above.getContext("2d", { willReadFrequently: true })!;
+  actx.translate(-ox, -oy);
+  drawSprites(map, ctx, actx, cls, rect, fields, ground, standing.trees);
   ctx.restore();
+  ctx.drawImage(above, 0, 0);
+  standing.sprites = above;
   return canvas;
+}
+
+/** What stands up from the ground in a drawing of the landscape, for the shadows to know. */
+export interface Standing {
+  /** Each tree's middle, ground line, width and height, in map pixels. */
+  trees: [number, number, number, number][];
+  /** Trees, houses and lamps alone, the size of the drawing. */
+  sprites?: HTMLCanvasElement;
 }
 
 /**
@@ -223,7 +243,7 @@ export const CHUNK = 50;
 const CHUNK_MARGIN = 2;
 
 /** Draw one chunk of the detailed landscape: a CHUNK×CHUNK block of tiles (smaller at the map edge). */
-export function renderChunk(map: GameMap, cx: number, cy: number, fields: LandscapeFields, ground?: Ground): HTMLCanvasElement {
+export function renderChunk(map: GameMap, cx: number, cy: number, fields: LandscapeFields, ground?: Ground): ChunkDrawing {
   const x0 = cx * CHUNK;
   const y0 = cy * CHUNK;
   const w = Math.min(CHUNK, map.width - x0);
@@ -236,11 +256,41 @@ export function renderChunk(map: GameMap, cx: number, cy: number, fields: Landsc
     w: Math.min(map.width, x0 + w + CHUNK_MARGIN) - rx,
     h: Math.min(map.height, y0 + h + CHUNK_MARGIN) - ry,
   };
-  const region = renderLandscape(map, rect, fields, ground);
+  const standing: Standing = { trees: [] };
+  const region = renderLandscape(map, rect, fields, ground, standing);
   const out = document.createElement("canvas");
   out.width = w * PX;
   out.height = h * PX;
   out.getContext("2d")!.drawImage(region, (rx - x0) * PX, (ry - y0) * PX);
+  return { canvas: out, trees: standing.trees, cover: spriteCover(standing.sprites!, (x0 - rx) * PX, (y0 - ry) * PX, w * PX, h * PX) };
+}
+
+/** A chunk of landscape, with what the shadows falling on it need to know. */
+export interface ChunkDrawing {
+  canvas: HTMLCanvasElement;
+  /** Trees as Standing gives them, the chunk's margin included. */
+  trees: [number, number, number, number][];
+  /** Where trees, houses and lamps stand in front of the ground, 1 per pixel at SHADOW_SCALE: shadows on the ground go behind them. */
+  cover: Uint8Array;
+}
+
+/** Shadows are drawn at this fraction of the map's pixels: they are soft anyway. */
+export const SHADOW_SCALE = 0.5;
+
+function spriteCover(sprites: HTMLCanvasElement, x: number, y: number, w: number, h: number): Uint8Array {
+  const src = sprites.getContext("2d")!.getImageData(x, y, w, h).data;
+  const cw = Math.ceil(w * SHADOW_SCALE);
+  const ch = Math.ceil(h * SHADOW_SCALE);
+  const out = new Uint8Array(cw * ch);
+  for (let sy = 0; sy < h; sy++) {
+    const row = Math.floor(sy * SHADOW_SCALE) * cw;
+    for (let sx = 0; sx < w; sx++) {
+      // The faint contact shadows drawn with the buildings are not solid.
+      if (src[(sy * w + sx) * 4 + 3] > 128) {
+        out[row + Math.floor(sx * SHADOW_SCALE)] = 1;
+      }
+    }
+  }
   return out;
 }
 
@@ -584,7 +634,7 @@ export function housePosition(tx: number, ty: number): { x: number; y: number } 
 const NO_TREES = Flag.Road | Flag.Rail | Flag.Building | Flag.ForestRoad;
 
 /** Trees, houses, boulders and tufts for a rectangle, drawn in global pixel coordinates. */
-function drawSprites(map: GameMap, ctx: CanvasRenderingContext2D, cls: Uint8Array, rect: TileRect, fields: LandscapeFields, ground?: Ground) {
+function drawSprites(map: GameMap, under: CanvasRenderingContext2D, ctx: CanvasRenderingContext2D, cls: Uint8Array, rect: TileRect, fields: LandscapeFields, ground?: Ground, trees?: [number, number, number, number][]) {
   const { slope, elev, need } = fields;
   const W = rect.w * PX;
   const H = rect.h * PX;
@@ -622,6 +672,7 @@ function drawSprites(map: GameMap, ctx: CanvasRenderingContext2D, cls: Uint8Arra
           }
           const img = TREES[look][Math.floor(hash(tx, ty, 30 + k) * TREES.snowy.length)];
           items.push({ x: x - img.width / 2, y, img, shadow: img.width * 0.45 });
+          trees?.push([x, y, img.width, img.height]);
         }
       } else if (t === Terrain.Rock && hash(tx, ty, 40) < 0.6) {
         items.push({ x: tx * PX + 3 + hash(tx, ty, 41) * 6, y: ty * PX + 8 + hash(tx, ty, 42) * 6, img: BOULDERS[look], shadow: 4 });
@@ -652,12 +703,12 @@ function drawSprites(map: GameMap, ctx: CanvasRenderingContext2D, cls: Uint8Arra
   }
   // Order by position alone, so overlapping sprites stack the same way in every chunk.
   items.sort((a, b) => a.y - b.y || a.x - b.x);
-  ctx.fillStyle = "rgba(60, 84, 140, 0.22)";
+  under.fillStyle = "rgba(60, 84, 140, 0.22)";
   for (const it of items) {
     if (it.img && it.shadow > 0) {
-      ctx.beginPath();
-      ctx.ellipse(it.x + it.img.width / 2 + 2.5, it.y - 1, it.shadow, it.shadow * 0.4, 0, 0, Math.PI * 2);
-      ctx.fill();
+      under.beginPath();
+      under.ellipse(it.x + it.img.width / 2 + 2.5, it.y - 1, it.shadow, it.shadow * 0.4, 0, 0, Math.PI * 2);
+      under.fill();
     }
   }
   for (const it of items) {
