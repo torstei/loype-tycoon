@@ -3,6 +3,7 @@ import { hash } from "./render";
 import { Flag, Terrain } from "./terrain";
 import { Part, SNOWCAT, SNOWCAT_CAB, SNOWCAT_DASH, SNOWCAT_LIGHTS, SNOWCAT_SEAT, SNOWCAT_WINDOWS, type Vec3 } from "./snowcat";
 import { DOG_COLLAR, DOG_LEAD, DOG_SPACING, DOG_TAIL, DOGS, dogFrame } from "./dogmodel";
+import { Bough, SPRUCE, SPRUCE_FAR } from "./spruce";
 import { OUTFIT_BIT, Role, SKIER_BELT, SKIER_HEADLAMP, SKIJORER, strideFrame, type Outfit } from "./skiermodel";
 import { Condition, TrackNetwork } from "./tracks";
 
@@ -88,6 +89,8 @@ const TALLEST_TREE = 22;
 /** How far round a line its segments are looked up: as far as the tallest tree's branches reach, and the line's own width. */
 const LINE_PAD = TALLEST_TREE * CANOPY + 6;
 const HOUSE_RANGE = 900;
+/** Trees taller than this in pixels are drawn with every branch. */
+const FINE_TREE = 40;
 const NEAR = 0.4;
 
 type RGB = [number, number, number];
@@ -397,13 +400,9 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
     return { x: dx * rx + dy * ry, y: mz - eye, z: dx * fx + dy * fy };
   };
   const project = (p: { x: number; y: number; z: number }) => ({ sx: W / 2 + (p.x / p.z) * FOCAL, sy: HORIZON - (p.y / p.z) * FOCAL, iz: 1 / p.z });
-  const triangle = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }, c: { x: number; y: number; z: number }, colour: RGB) => {
-    if (a.z < NEAR || b.z < NEAR || c.z < NEAR) {
-      return;
-    }
-    const pa = project(a);
-    const pb = project(b);
-    const pc = project(c);
+  type Projected = { sx: number; sy: number; iz: number };
+  /** Fill a projected triangle, keeping nearer pixels already drawn. */
+  const fill = (pa: Projected, pb: Projected, pc: Projected, col: RGB) => {
     const minX = Math.max(0, Math.floor(Math.min(pa.sx, pb.sx, pc.sx)));
     const maxX = Math.min(W - 1, Math.ceil(Math.max(pa.sx, pb.sx, pc.sx)));
     const minY = Math.max(0, Math.floor(Math.min(pa.sy, pb.sy, pc.sy)));
@@ -412,13 +411,16 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
     if (Math.abs(area) < 1e-6 || minX > maxX || minY > maxY) {
       return;
     }
-    const col = fog(colour, (a.z + b.z + c.z) / 3);
+    // Barycentric weights at pixel centres, stepped along each row.
+    const k = 1 / area;
+    const dw0x = -(pc.sy - pb.sy) * k;
+    const dw1x = -(pa.sy - pc.sy) * k;
     for (let y = minY; y <= maxY; y++) {
-      for (let x = minX; x <= maxX; x++) {
-        const px = x + 0.5;
-        const py = y + 0.5;
-        const w0 = ((pb.sx - px) * (pc.sy - py) - (pc.sx - px) * (pb.sy - py)) / area;
-        const w1 = ((pc.sx - px) * (pa.sy - py) - (pa.sx - px) * (pc.sy - py)) / area;
+      const py = y + 0.5;
+      const px = minX + 0.5;
+      let w0 = ((pb.sx - px) * (pc.sy - py) - (pc.sx - px) * (pb.sy - py)) * k;
+      let w1 = ((pc.sx - px) * (pa.sy - py) - (pa.sx - px) * (pc.sy - py)) * k;
+      for (let x = minX; x <= maxX; x++, w0 += dw0x, w1 += dw1x) {
         const w2 = 1 - w0 - w1;
         if (w0 < 0 || w1 < 0 || w2 < 0) {
           continue;
@@ -432,6 +434,12 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
       }
     }
   };
+  const triangle = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }, c: { x: number; y: number; z: number }, colour: RGB) => {
+    if (a.z < NEAR || b.z < NEAR || c.z < NEAR) {
+      return;
+    }
+    fill(project(a), project(b), project(c), fog(colour, (a.z + b.z + c.z) / 3));
+  };
   const quad = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }, c: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, colour: RGB) => {
     triangle(a, b, c, colour);
     triangle(a, c, d, colour);
@@ -442,77 +450,68 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
   };
   const tone = (c: RGB) => scale(c, brightness * 0.9 + 0.1);
 
-  // Cartoon spruces: puffy tiers with drooping, scalloped branch tips, wavy snow caps and an outline.
+  /** A spruce `height` metres tall, turned and tinted by `seed` so no two stand alike. */
   const tree = (mx: number, my: number, height: number, seed: number) => {
-    const c = toCam(mx, my, elevAt(mx, my));
-    if (c.z < NEAR + 1) {
+    const ground = elevAt(mx, my);
+    const c = toCam(mx, my, ground + height / 2);
+    const reach = height * CANOPY;
+    if (c.z + reach < NEAR + 1 || Math.abs(c.x) - reach > c.z * (W / 2 / FOCAL) + 1) {
       return;
     }
-    const k = FOCAL / c.z;
-    const sx = W / 2 + c.x * k;
-    const base = HORIZON - c.y * k;
-    const h = height * k;
-    const radius = height * CANOPY * k;
-    if (h < 1.5 || sx + radius < 0 || sx - radius > W || base - h > H) {
-      return;
+    const turn = hash(seed, 3, 7) * Math.PI * 2;
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+    const width = height * (0.85 + 0.15 * hash(seed, 4, 7));
+    const { positions: pos, indices: idx, kinds, normals } = (height / c.z) * FOCAL > FINE_TREE ? SPRUCE : SPRUCE_FAR;
+    let behind = false;
+    for (let v = 0; v < pos.length / 3; v++) {
+      const [a, b] = [pos[v * 3] * width, pos[v * 3 + 1] * width];
+      const dx = mx + a * cos - b * sin - cx;
+      const dy = my + a * sin + b * cos - cy;
+      const x = dx * rx + dy * ry;
+      const y = ground + pos[v * 3 + 2] * height - eye;
+      const z = dx * fx + dy * fy;
+      treeCam[v * 3] = x;
+      treeCam[v * 3 + 1] = y;
+      treeCam[v * 3 + 2] = z;
+      const s = (treeScreen[v] ??= { sx: 0, sy: 0, iz: 0 });
+      s.iz = 1 / z;
+      s.sx = W / 2 + x * s.iz * FOCAL;
+      s.sy = HORIZON - y * s.iz * FOCAL;
+      behind ||= z < NEAR;
     }
-    const z = c.z;
-    const green = fog(tone(mix([34, 74, 52], [56, 96, 64], hash(seed, 1, 3))), z);
-    const dark = fog(tone([22, 46, 36]), z);
-    const edge = fog(tone([16, 32, 28]), z);
-    const snowLit = fog(tone(mix(shade, lit, 0.9)), z);
-    const snowShade = fog(tone(mix(shade, lit, 0.45)), z);
-    const trunk = fog(tone([92, 62, 44]), z);
-    const plot = (x: number, y: number, col: RGB) => {
-      if (x < 0 || x >= W || y < 0 || y >= H) {
-        return;
+    const green = tone(mix([34, 74, 52], [56, 96, 64], hash(seed, 1, 3)));
+    const bark = tone([92, 62, 44]);
+    const [snowShade, snowLit] = [tone(shade), tone(lit)];
+    const colour: RGB = [0, 0, 0];
+    for (let t = 0; t < idx.length / 3; t++) {
+      const [ia, ib, ic] = [idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]];
+      if (behind && (treeCam[ia * 3 + 2] < NEAR || treeCam[ib * 3 + 2] < NEAR || treeCam[ic * 3 + 2] < NEAR)) {
+        continue;
       }
-      const i = y * W + x;
-      if (z < depth[i]) {
-        depth[i] = z;
-        put(i, col);
+      const [nx0, ny0, nz] = [normals[t * 3], normals[t * 3 + 1], normals[t * 3 + 2]];
+      const nx = nx0 * cos - ny0 * sin;
+      const ny = nx0 * sin + ny0 * cos;
+      // Back to the map from the camera's frame, to face the triangle towards or away from the eye.
+      const [ax, ay, az] = [treeCam[ia * 3], treeCam[ia * 3 + 1], treeCam[ia * 3 + 2]];
+      if (nx * (ax * rx + az * fx) + ny * (ax * ry + az * fy) + nz * ay > 0) {
+        continue;
       }
-    };
-    const tw = Math.max(0.6, height * 0.025 * k);
-    for (let y = Math.floor(base - h * 0.06); y <= Math.ceil(base); y++) {
-      for (let x = Math.floor(sx - tw); x <= Math.ceil(sx + tw); x++) {
-        plot(x, y, trunk);
+      const sunward = Math.max(0, nx * sun.x + ny * sun.y + nz * sun.z);
+      // Lit and shaded snow mix by how squarely the sun falls; needles and bark darken away from it.
+      const kind = kinds[t];
+      const [from, to, f] = kind === Bough.SNOW
+        ? [snowShade, snowLit, clamp01(0.4 + 0.9 * sunward + 0.2 * nz)]
+        : [kind === Bough.NEEDLES ? green : bark, null, 0.6 + 0.3 * sunward + 0.1 * Math.max(0, nz)];
+      const haze = 1 - Math.exp(-(az + treeCam[ib * 3 + 2] + treeCam[ic * 3 + 2]) / 3 / fogRange);
+      for (let ch = 0; ch < 3; ch++) {
+        const c = to ? from[ch] + (to[ch] - from[ch]) * f : from[ch] * f;
+        colour[ch] = c + (fogColour[ch] - c) * haze;
       }
-    }
-    const tiers = 4;
-    const phase = hash(seed, 2, 5) * 6.28;
-    for (let t = tiers - 1; t >= 0; t--) {
-      const bottom = base - h * (0.04 + t * 0.2);
-      const top = t === tiers - 1 ? base - h : base - h * (0.4 + t * 0.2);
-      const w = radius * (1 - t * 0.19);
-      const droop = h * 0.075;
-      const span = bottom - top;
-      const scallops = t < 2 ? 2.5 : 1.5;
-      for (let y = Math.floor(top); y <= Math.ceil(bottom + droop); y++) {
-        const f = Math.min(1, Math.max(0, (y - top) / span));
-        const half = w * Math.pow(f, 0.55);
-        for (let x = Math.floor(sx - half - 1); x <= Math.ceil(sx + half + 1); x++) {
-          const dx = x + 0.5 - sx;
-          const u = dx / w;
-          const tip = bottom + droop * Math.sqrt(Math.abs(Math.cos(u * Math.PI * scallops)));
-          if (Math.abs(dx) > half || y > tip) {
-            continue;
-          }
-          const rim = Math.abs(dx) > half - 1.2 || y > tip - 1.2;
-          const snowLine = top + span * (0.38 + 0.13 * Math.sin(u * 7 + phase + t * 1.7));
-          let col: RGB;
-          if (rim) {
-            col = edge;
-          } else if (y < snowLine) {
-            col = dx > -w * 0.15 ? snowLit : snowShade;
-          } else {
-            col = dx > w * 0.2 ? green : dark;
-          }
-          plot(x, y, col);
-        }
-      }
+      fill(treeScreen[ia], treeScreen[ib], treeScreen[ic], colour);
     }
   };
+  const treeCam = new Float64Array(SPRUCE.positions.length);
+  const treeScreen: Projected[] = [];
   // Alpine slopes and lift lines are cleared of forest.
   const clearings: { ax: number; ay: number; bx: number; by: number; half: number }[] = [];
   for (const [lines, half] of [[map.alpine?.slopes ?? [], 22], [map.alpine?.lifts ?? [], 12]] as const) {
