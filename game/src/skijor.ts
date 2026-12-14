@@ -1,4 +1,7 @@
-import { Container, Graphics, Text } from "pixi.js";
+import { Container, Graphics, Sprite, Text } from "pixi.js";
+import { DOG_COLLAR, DOG_LEAD, DOG_SPACING, DOG_TAIL } from "./dogmodel";
+import { dogFrame, MAP_VIEW, mapOffset, UNITS_PER_METRE } from "./modelsprites";
+import { SKIER_BELT, SKIER_HEADLAMP, SKIJORER } from "./skiermodel";
 import { GameClock } from "./clock";
 import { GameMap } from "./map";
 import { PX } from "./render";
@@ -8,9 +11,11 @@ import { TrackNetwork } from "./tracks";
 /** The valley floor, where he trains the dogs. */
 const VALLEY_BELOW = 215;
 const SPEED = 95;
+/** How much larger than life the team is drawn on the map; the dogs more, to be seen at all. */
+const SCALE = 1.25;
+const DOG_SCALE = 1.8;
 const SESSION_TILES = 140;
 const WINDOWS: [number, number][] = [[5.5, 8.5], [20, 23.5]];
-const BEARD = 0xc0561e;
 
 const QUOTES = [
   "Manu! Nanook! Ikke den elgen!",
@@ -23,61 +28,33 @@ const QUOTES = [
   "Nanook spiste nettopp en vott. Er den din?",
 ];
 
-/** A husky in side view, facing right, feet at the origin. */
+/** Manu or Nanook, baked from the 3D model, with a shadow on the snow. */
 class Husky {
   readonly root = new Container();
-  private readonly legs: Graphics[];
-  private readonly tail = new Graphics();
+  private readonly shadow = new Graphics().ellipse(0, 0, 4.5, 1.8).fill({ color: 0x3c548c, alpha: 0.2 });
+  private readonly figure = new Sprite();
 
-  constructor(coat: number) {
-    this.legs = [-3, -1.8, 2, 3.2].map((x) => {
-      const leg = new Graphics().moveTo(0, 0).lineTo(0, 3).stroke({ width: 1, color: 0x3b3f46, cap: "round" });
-      leg.position.set(x, -3);
-      return leg;
-    });
-    this.tail.position.set(-4.2, -5);
-    this.tail.arc(0, -1.6, 1.6, Math.PI * 0.5, Math.PI * 1.9).stroke({ width: 1.2, color: coat, cap: "round" });
-    const body = new Graphics()
-      .ellipse(0, -4.6, 4.4, 2.2)
-      .fill(coat)
-      .stroke({ width: 0.6, color: 0x2b2e33 })
-      .ellipse(0.4, -3.6, 3, 1)
-      .fill(0xf4f6f8)
-      .poly([3.4, -6, 4.6, -8.6, 5.4, -6.4])
-      .fill(coat)
-      .poly([4.8, -6.2, 5.8, -8.8, 6.4, -6.4])
-      .fill(coat)
-      .ellipse(5.6, -5.6, 2.2, 1.6)
-      .fill(coat)
-      .stroke({ width: 0.6, color: 0x2b2e33 })
-      .ellipse(6.4, -5.1, 1.4, 0.9)
-      .fill(0xf4f6f8)
-      .circle(7.6, -5.2, 0.45)
-      .fill(0x1d1d22)
-      .circle(5.9, -6.1, 0.3)
-      .fill(0x4aa8e0)
-      .rect(-1, -6.6, 2, 0.8)
-      .fill(0xe8591a);
-    this.root.addChild(this.tail, ...this.legs, body);
+  constructor(private readonly dog: number) {
+    this.figure.scale.set(UNITS_PER_METRE / MAP_VIEW.scale);
+    this.root.addChild(this.shadow, this.figure);
+    this.root.scale.set(DOG_SCALE);
   }
 
-  gallop(phase: number) {
-    // Front and hind pairs reach and gather out of step: a bounding gait.
-    this.legs.forEach((leg, i) => {
-      const pair = i < 2 ? 0 : Math.PI * 0.6;
-      leg.rotation = Math.sin(phase + pair + (i % 2) * 0.4) * 0.7;
-    });
-    this.tail.rotation = Math.sin(phase * 0.5) * 0.15;
-    this.root.y = -Math.abs(Math.sin(phase)) * 0.8;
+  /** Loping towards `heading`, `phase` strides along. */
+  pose(heading: number, phase: number) {
+    this.shadow.rotation = heading;
+    const frame = dogFrame(this.dog, heading, phase);
+    this.figure.texture = frame.texture;
+    this.figure.pivot.set(frame.footX, frame.footY);
   }
 }
 
 /** A red-bearded man skijoring through the valley at dawn and late at night with Manu and Nanook. */
 export class Skijorer {
   readonly layer = new Container();
-  private readonly skier = new SkierSprite(0x2f7d4a, 0x23323d, 1.25, { beard: BEARD, poles: false });
-  private readonly dogs = [new Husky(0x8e959f), new Husky(0x5d636c)];
-  private readonly dogRoots = this.dogs.map(() => new Container());
+  private readonly skier = new SkierSprite(SKIJORER, SCALE);
+  private readonly dogs = [new Husky(0), new Husky(1)];
+  private readonly dogRoots = this.dogs.map((d) => d.root);
   private readonly line = new Graphics();
   /** Placed above the night overlay by the caller. */
   readonly bubble = new Container();
@@ -95,7 +72,6 @@ export class Skijorer {
   private route: [number, number][] | null = null;
 
   constructor(private readonly map: GameMap) {
-    this.dogRoots.forEach((r, i) => r.addChild(this.dogs[i].root));
     this.layer.addChild(this.line, this.skier.root, ...this.dogRoots);
     this.layer.visible = false;
   }
@@ -274,20 +250,31 @@ export class Skijorer {
     this.skier.pose(this.stride, a);
     this.skier.root.position.set(x, y);
 
-    const dogPhase = this.stride * 2.6;
-    const facing = Math.cos(a) < 0 ? -1 : 1;
-    const perpX = -Math.sin(a);
-    const perpY = Math.cos(a);
-    this.line.clear();
-    this.dogRoots.forEach((root, i) => {
-      const lateral = i === 0 ? -3 : 3;
-      const ahead = 14 + i * 1.5;
-      root.position.set(x + Math.cos(a) * ahead + perpX * lateral, y + Math.sin(a) * ahead + perpY * lateral);
-      root.scale.x = facing;
-      this.dogs[i].gallop(dogPhase + i * 1.3);
-      this.line.moveTo(x, y - 7).lineTo(root.x - Math.cos(a) * 3, root.y - 5);
+    // The dogs side by side ahead, the left one first, each a little out of step with the other.
+    const dogPhase = this.stride * 0.41;
+    const metre = UNITS_PER_METRE * SCALE;
+    const [ux, uy] = [Math.cos(a), Math.sin(a)];
+    const at = (p: readonly [number, number, number], ox: number, oy: number, scale = SCALE): [number, number] => {
+      const [dx, dy] = mapOffset(p, a);
+      return [ox + dx * scale, oy + dy * scale];
+    };
+    const ends = this.dogs.map((dog, i) => {
+      const side = (i - 0.5) * DOG_SPACING * UNITS_PER_METRE * DOG_SCALE;
+      const [dx, dy] = [x + ux * DOG_LEAD * metre + uy * side, y + uy * DOG_LEAD * metre - ux * side];
+      dog.root.position.set(dx, dy);
+      dog.pose(a, dogPhase + i * 0.37);
+      return { tail: at(DOG_TAIL, dx, dy, DOG_SCALE), collar: at(DOG_COLLAR, dx, dy, DOG_SCALE) };
     });
-    this.line.stroke({ width: 0.7, color: 0xe8591a });
+    const belt = at(SKIER_BELT, x, y);
+    // Tug lines from each harness meet behind the dogs, and the gangline runs back to the belt.
+    const split = at([DOG_LEAD - 0.75, 0, DOG_TAIL[2] - 0.08], x, y);
+    this.line.clear();
+    this.line.moveTo(...belt).lineTo(...split);
+    for (const e of ends) {
+      this.line.moveTo(...split).lineTo(...e.tail);
+    }
+    this.line.moveTo(...ends[0].collar).lineTo(...ends[1].collar);
+    this.line.stroke({ width: 0.5, color: 0xcc4761 });
     // Dogs further down the screen are drawn in front.
     const [near, far] = this.dogRoots[0].y > this.dogRoots[1].y ? [this.dogRoots[0], this.dogRoots[1]] : [this.dogRoots[1], this.dogRoots[0]];
     // Whatever is lower on the screen is nearer the viewer and drawn on top.
@@ -310,10 +297,15 @@ export class Skijorer {
         .lineTo(x + Math.cos(a + spread) * reach, y + Math.sin(a + spread) * reach)
         .closePath()
         .fill({ color: 0xfff4c8, alpha: 0.3 * darkness });
-      const headY = y - (Math.abs(Math.cos(a)) >= 0.42 ? 11 : 12.5) * 1.25;
-      lights.circle(x, headY, 4).fill({ color: 0xfff4c8, alpha: 0.25 * darkness });
-      lights.circle(x, headY, 1.3).fill({ color: 0xfffbe8, alpha: darkness });
+      const [headX, headY] = at(SKIER_HEADLAMP, x, y);
+      lights.circle(headX, headY, 4).fill({ color: 0xfff4c8, alpha: 0.25 * darkness });
+      lights.circle(headX, headY, 1.3).fill({ color: 0xfffbe8, alpha: darkness });
     }
+  }
+
+  /** Where the team is for a photo, in tiles, and how it is moving; null when out of sight. */
+  get photoPose(): { x: number; y: number; heading: number; stride: number; gait: number } | null {
+    return this.active ? { x: this.px, y: this.py, heading: this.shown, stride: this.stride, gait: this.stride * 0.41 } : null;
   }
 
   get visibleAt(): { x: number; y: number } | null {

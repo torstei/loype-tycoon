@@ -1,8 +1,8 @@
 import { SKIER_DATA } from "./skier-data";
 
 /** Which skier the photo shows: the parts each kind wears, as in `SkierStride.kinds`. */
-export type Outfit = "family" | "fitness" | "racer";
-export const OUTFIT_BIT: Record<Outfit, number> = { family: 1, fitness: 2, racer: 4 };
+export type Outfit = "family" | "fitness" | "racer" | "skijorer";
+export const OUTFIT_BIT: Record<Outfit, number> = { family: 1, fitness: 2, racer: 4, skijorer: 8 };
 
 /** Colours a part takes from the skier rather than the model; `SKI` keeps its own colour. */
 export const Role = { NONE: 0, JACKET: 1, HAT: 2, TROUSERS: 3, SKI: 4 } as const;
@@ -20,6 +20,11 @@ export interface SkierStride {
 }
 
 const POS_SCALE = 1 / 4096;
+
+/** The red-bearded skijorer who runs Manu and Nanook, in green. */
+export const SKIJORER = { outfit: "skijorer", jacket: 0x2f7d4a, hat: 0x23323d } as const;
+/** The front of the skijorer's belt, where the dog line is clipped on. */
+export const SKIER_BELT: [number, number, number] = [0.15, 0, 0.95];
 
 /** The front of the hat, where a headlamp sits. */
 export const SKIER_HEADLAMP: [number, number, number] = [0.25, 0, 1.66];

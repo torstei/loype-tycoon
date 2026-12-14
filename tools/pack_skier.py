@@ -12,7 +12,7 @@ string of, little-endian,
     T x 3 u16    vertex indices
     T x 3 u8     sRGB colour
     T x u8       colour taken from the skier: 0 none, 1 jacket, 2 hat, 3 trousers; 4 marks a ski
-    T x u8       which kinds of skier have the part: 1 family, 2 fitness, 4 racer
+    T x u8       which kinds of skier have the part: 1 family, 2 fitness, 4 racer, 8 skijorer
 """
 
 import base64
@@ -31,8 +31,19 @@ OUT = ROOT / "game" / "src" / "skier-data.ts"
 # The left leg forward, the legs passing, the right leg forward.
 STRIDES = [1, 0, -1]
 ROLES = {"jacket": 1, "hat": 2, "pants": 3, "ski": 4}
-FAMILY, FITNESS, RACER = 1, 2, 4
-KINDS = {"backpack": FAMILY, "bobble": FAMILY, "beanie": FAMILY | FITNESS, "headband": RACER, "glasses": RACER}
+FAMILY, FITNESS, RACER, SKIJORER = 1, 2, 4, 8
+POLED = FAMILY | FITNESS | RACER
+KINDS = {
+    "backpack": FAMILY,
+    "bobble": FAMILY,
+    "beanie": FAMILY | FITNESS | SKIJORER,
+    "headband": RACER,
+    "glasses": RACER,
+    "beard": SKIJORER,
+    "belt": SKIJORER,
+    "poles": POLED,
+    "baskets": POLED,
+}
 
 
 def stride_block(sculta: str, lead: int) -> bytes:
@@ -52,7 +63,7 @@ def stride_block(sculta: str, lead: int) -> bytes:
     out += struct.pack(f"<{len(triangles) * 3}H", *(remap[i] for tri, _, _ in triangles for i in tri))
     out += bytes(srgb(c) for _, mat, _ in triangles for c in mat["pbrMetallicRoughness"]["baseColorFactor"][:3])
     out += bytes(ROLES.get(mat.get("name"), 0) for _, mat, _ in triangles)
-    out += bytes(KINDS.get(part, FAMILY | FITNESS | RACER) for _, _, part in triangles)
+    out += bytes(KINDS.get(part, POLED | SKIJORER) for _, _, part in triangles)
     return bytes(out)
 
 

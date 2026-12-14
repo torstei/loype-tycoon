@@ -2,13 +2,14 @@ import { GameMap } from "./map";
 import { hash } from "./render";
 import { Flag, Terrain } from "./terrain";
 import { Part, SNOWCAT, SNOWCAT_CAB, SNOWCAT_DASH, SNOWCAT_LIGHTS, SNOWCAT_SEAT, SNOWCAT_WINDOWS, type Vec3 } from "./snowcat";
-import { OUTFIT_BIT, Role, SKIER_HEADLAMP, strideFrame, type Outfit } from "./skiermodel";
+import { DOG_COLLAR, DOG_LEAD, DOG_SPACING, DOG_TAIL, DOGS, dogFrame } from "./dogmodel";
+import { OUTFIT_BIT, Role, SKIER_BELT, SKIER_HEADLAMP, SKIJORER, strideFrame, type Outfit } from "./skiermodel";
 import { Condition, TrackNetwork } from "./tracks";
 
 /** What a ground-level photo shows: where the camera stands, what it looks at, and the light. */
 /** Someone or something drawn in the picture, at a position in tile units. */
 export interface Figure {
-  kind: "skier" | "snowcat" | "moose" | "train";
+  kind: "skier" | "skijorer" | "snowcat" | "moose" | "train";
   x: number;
   y: number;
   colour?: number;
@@ -19,6 +20,8 @@ export interface Figure {
   hat?: number;
   outfit?: Outfit;
   stride?: number;
+  /** How far the skijorer's dogs are through their stride, in strides. */
+  gait?: number;
 }
 
 export interface GroundShot {
@@ -724,6 +727,50 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
       glows.push({ mx: gx, my: gy, mz: gz, colour: [255, 248, 220], size: 0.09 });
     }
   };
+  /** A line `w` metres thick through map points, turned to face the camera. */
+  const drawLine = (pts: Vec3[], w: number, colour: RGB) => {
+    for (let j = 0; j + 1 < pts.length; j++) {
+      const [a, b] = [pts[j], pts[j + 1]];
+      const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const v = [a[0] - cx, a[1] - cy, a[2] - eye];
+      const n = [d[1] * v[2] - d[2] * v[1], d[2] * v[0] - d[0] * v[2], d[0] * v[1] - d[1] * v[0]];
+      const len = Math.hypot(n[0], n[1], n[2]) || 1;
+      const o = n.map((x) => (x / len) * (w / 2));
+      const q = [a, b].flatMap((p) => [toCam(p[0] - o[0], p[1] - o[1], p[2] - o[2]), toCam(p[0] + o[0], p[1] + o[1], p[2] + o[2])]);
+      const shade = tone(colour);
+      triangle(q[0], q[1], q[2], shade);
+      triangle(q[1], q[3], q[2], shade);
+    }
+  };
+  /** A line hanging between two map points. */
+  const sag = (a: Vec3, b: Vec3, dip: number, n = 6): Vec3[] =>
+    Array.from({ length: n + 1 }, (_, k) => {
+      const t = k / n;
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t - dip * Math.sin(Math.PI * t)];
+    });
+  /** The skijorer facing `heading` with Manu and Nanook pulling side by side ahead of him. */
+  const drawSkijorer = (mx: number, my: number, heading: number, stride: number, gait: number) => {
+    drawSkier(mx, my, heading, { jacket: hex(SKIJORER.jacket), hat: hex(SKIJORER.hat), outfit: SKIJORER.outfit, stride });
+    const [ux, uy] = [Math.cos(heading), Math.sin(heading)];
+    const [lx, ly] = [uy, -ux];
+    const belt = placeModel(mx, my, heading).world(...SKIER_BELT);
+    const ends = DOGS.coats.map((coat, d) => {
+      const side = (d - 0.5) * DOG_SPACING;
+      const { world } = placeModel(mx + ux * DOG_LEAD + lx * side, my + uy * DOG_LEAD + ly * side, heading);
+      // Each dog a little out of step with the other.
+      drawMesh(world, dogFrame(gait + d * 0.37), DOGS.indices, (t) => [coat[t * 3], coat[t * 3 + 1], coat[t * 3 + 2]]);
+      return { tail: world(...DOG_TAIL), collar: world(...DOG_COLLAR) };
+    });
+    // Tug lines from each harness meet behind the dogs, and the gangline runs back to the belt.
+    const back = DOG_LEAD - 0.75;
+    const split: Vec3 = [mx + ux * back, my + uy * back, (ends[0].tail[2] + ends[1].tail[2]) / 2 - 0.08];
+    const line: RGB = [204, 71, 97];
+    drawLine(sag(belt, split, 0.08), 0.015, line);
+    for (const e of ends) {
+      drawLine(sag(split, e.tail, 0.02, 3), 0.02, line);
+    }
+    drawLine(sag(ends[0].collar, ends[1].collar, 0.03, 3), 0.015, line);
+  };
   const drawFigure = (subject: Figure) => {
     const mx = subject.x * TILE;
     const my = subject.y * TILE;
@@ -778,12 +825,6 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
           const t = clamp01(((u - u0) * du + (v - v0) * dv) / (du * du + dv * dv || 1));
           return Math.hypot(u - u0 - du * t, v - v0 - dv * t) <= r;
         }, colour, seam);
-      const rounded = (u0: number, v0: number, u1: number, v1: number, r: number, colour: RGB, seam = false) =>
-        shape(u0, v0, u1, v1, (u, v) => {
-          const qu = Math.max(Math.abs(u - (u0 + u1) / 2) - ((u1 - u0) / 2 - r), 0);
-          const qv = Math.max(Math.abs(v - (v0 + v1) / 2) - ((v1 - v0) / 2 - r), 0);
-          return Math.hypot(qu, qv) <= r;
-        }, colour, seam);
 
       if (subject.kind === "skier") {
         // Without a heading of their own, three-quarters on to the camera.
@@ -794,6 +835,8 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
           outfit: subject.outfit ?? "fitness",
           stride: subject.stride ?? 1.3,
         });
+      } else if (subject.kind === "skijorer") {
+        drawSkijorer(mx, my, subject.heading ?? Math.atan2(fy, fx) + 2.4, subject.stride ?? 1.3, subject.gait ?? 0);
       } else if (subject.kind === "snowcat") {
         snowcatAt(mx, my, subject.heading ?? Math.atan2(fy, fx)).draw(false);
       } else if (subject.kind === "train") {

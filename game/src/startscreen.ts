@@ -1,3 +1,7 @@
+import { SKIJORER, type Outfit } from "./skiermodel";
+import { DOG_TAIL, DOGS } from "./dogmodel";
+import { bakeDog, bakeSkier, type BakeView, type SkierLook } from "./modelsprites";
+
 const NS = "http://www.w3.org/2000/svg";
 
 /** Half a ski's width, in letter units. */
@@ -99,55 +103,70 @@ function word(text: string, x: number, y: number, size: number, skis: SkiColours
 
 const wordWidth = (text: string, size: number) => ([...text].reduce((a, c) => a + LETTERS[c].w + GAP, -GAP) * size) / 100;
 
-/** A cross-country skier seen from the side, facing right, standing on the snow at the origin. */
-function skier(parent: Element, jacket: string, hat: string, opts: { beard?: string; poles?: boolean } = {}) {
+/** Drawing units per metre of the skier model, and how much sharper than that it is baked. */
+const SKIER_SCALE = 27;
+const SKIER_SHARP = 3;
+/** The skier model from the side, a little from above, with skis about as long as the old drawing's. */
+const SIDE_VIEW: BakeView = { elevation: 0.12, scale: SKIER_SCALE * SKIER_SHARP, skiLength: 0.72, outline: 2 };
+/** Where the skijorer's belt is, in drawing units from his feet, for the dog line. */
+const BELT: [number, number] = [0.16 * SKIER_SCALE, -0.92 * SKIER_SCALE];
+
+/** A cross-country skier from the 3D model, seen from the side, facing right, standing on the snow at the origin. */
+function skier(parent: Element, look: SkierLook) {
   const root = el("g", {}, parent);
   const body = el("g", {}, root);
-  el("path", { d: "M-17 0 L15 0 Q21 0 22 -5", fill: "none", stroke: "#23323d", "stroke-width": 2.6, "stroke-linecap": "round" }, body);
-  const legs = [0, 1].map(() => el("line", { x1: 0, y1: -16, x2: 0, y2: -1, stroke: "#2b3440", "stroke-width": 4, "stroke-linecap": "round" }, body));
-  el("line", { x1: 0, y1: -16, x2: 4, y2: -30, stroke: jacket, "stroke-width": 9, "stroke-linecap": "round" }, body);
-  const arm = el("line", { x1: 4, y1: -28, x2: 11, y2: -20, stroke: jacket, "stroke-width": 4, "stroke-linecap": "round" }, body);
-  const pole = opts.poles === false ? null : el("line", { x1: 11, y1: -21, x2: -4, y2: 0, stroke: "#8a939e", "stroke-width": 1.6 }, body);
-  el("circle", { cx: 6, cy: -37, r: 5.5, fill: "#f2c9a0" }, body);
-  if (opts.beard) {
-    el("path", { d: "M2 -36 Q3 -28 9 -29 Q12 -31 11 -36 Z", fill: opts.beard }, body);
-  }
-  el("path", { d: "M0.5 -38 Q1 -45 6 -45 Q11.5 -45 11.5 -38 Z", fill: hat }, body);
-  el("circle", { cx: 6, cy: -46, r: 2.4, fill: "#ffffff" }, body);
+  const image = el("image", {}, body);
+  const frames: (ReturnType<typeof bakeSkier> & { href: string })[] = [];
+  let shown = -1;
   return {
     root,
     body,
-    /** Legs and pole for a stride at `phase`; `lean` tips the skier forward, in degrees. */
+    /** The stride at `phase`; `lean` tips the skier forward, in degrees. */
     pose(phase: number, lean: number) {
-      const swing = Math.sin(phase) * 7;
-      legs[0].setAttribute("x2", String(swing));
-      legs[1].setAttribute("x2", String(-swing));
-      const reach = Math.cos(phase) * 6;
-      arm.setAttribute("x2", String(11 + reach));
-      pole?.setAttribute("x1", String(11 + reach));
-      pole?.setAttribute("x2", String(-4 + reach * 1.5));
+      const s = Math.sin(phase);
+      const f = s > 0.45 ? 0 : s < -0.45 ? 2 : 1;
+      if (f !== shown) {
+        const b = (frames[f] ??= Object.assign(bakeSkier(look, 0, f, SIDE_VIEW), { href: "" }));
+        b.href ||= b.canvas.toDataURL();
+        image.setAttribute("href", b.href);
+        image.setAttribute("x", String(-b.footX / SKIER_SHARP));
+        image.setAttribute("y", String(-b.footY / SKIER_SHARP));
+        image.setAttribute("width", String(b.canvas.width / SKIER_SHARP));
+        image.setAttribute("height", String(b.canvas.height / SKIER_SHARP));
+        shown = f;
+      }
       body.setAttribute("transform", `rotate(${lean} 0 0)`);
     },
   };
 }
 
-/** A husky seen from the side, facing right, paws on the snow at the origin. */
-function husky(parent: Element, coat: string) {
+/** The dogs are drawn larger than the skier, as on the map, so they hold their own beside him. */
+const DOG_SCALE = SKIER_SCALE * 1.4;
+const DOG_VIEW: BakeView = { ...SIDE_VIEW, scale: DOG_SCALE * SKIER_SHARP };
+
+/** Manu (0) or Nanook (1) from the 3D model, seen from the side, facing right, between the hips on the snow at the origin. */
+function husky(parent: Element, dog: number) {
   const root = el("g", {}, parent);
-  const legs = [-9, -6, 6, 9].map((x) => el("line", { x1: x, y1: -8, x2: x, y2: 0, stroke: coat, "stroke-width": 3, "stroke-linecap": "round" }, root));
-  el("path", { d: "M-12 -12 Q-20 -22 -13 -24 Q-10 -18 -9 -13 Z", fill: coat, stroke: "#2b2f36", "stroke-width": 1 }, root);
-  el("ellipse", { cx: 0, cy: -11, rx: 13, ry: 6, fill: coat, stroke: "#2b2f36", "stroke-width": 1 }, root);
-  el("ellipse", { cx: 1, cy: -8.5, rx: 9, ry: 3, fill: "#eef1f4" }, root);
-  el("circle", { cx: 13, cy: -17, r: 5.5, fill: coat, stroke: "#2b2f36", "stroke-width": 1 }, root);
-  el("ellipse", { cx: 18, cy: -15.5, rx: 4, ry: 2.6, fill: "#eef1f4" }, root);
-  el("circle", { cx: 21.5, cy: -16, r: 1.2, fill: "#1b1d22" }, root);
-  el("path", { d: "M10 -21 L11 -27 L14 -22 Z M14 -22 L16 -27 L17 -21 Z", fill: coat, stroke: "#2b2f36", "stroke-width": 0.8 }, root);
-  el("circle", { cx: 14.5, cy: -18, r: 1, fill: "#1b1d22" }, root);
+  const image = el("image", {}, root);
+  const frames: (ReturnType<typeof bakeDog> & { href: string })[] = [];
+  let shown = -1;
   return {
     root,
+    /** Loping, `phase` radians through the stride. */
     gallop(phase: number) {
-      legs.forEach((l, i) => l.setAttribute("x2", String([-9, -6, 6, 9][i] + Math.sin(phase + (i < 2 ? 0 : Math.PI)) * 5)));
-      root.setAttribute("transform", root.getAttribute("data-at") + ` translate(0 ${-Math.abs(Math.sin(phase)) * 3})`);
+      const n = DOGS.frames.length;
+      const f = ((Math.floor((phase / (Math.PI * 2)) * n) % n) + n) % n;
+      if (f !== shown) {
+        const b = (frames[f] ??= Object.assign(bakeDog(dog, 0, f, DOG_VIEW), { href: "" }));
+        b.href ||= b.canvas.toDataURL();
+        image.setAttribute("href", b.href);
+        image.setAttribute("x", String(-b.footX / SKIER_SHARP));
+        image.setAttribute("y", String(-b.footY / SKIER_SHARP));
+        image.setAttribute("width", String(b.canvas.width / SKIER_SHARP));
+        image.setAttribute("height", String(b.canvas.height / SKIER_SHARP));
+        shown = f;
+      }
+      root.setAttribute("transform", root.getAttribute("data-at") ?? "");
     },
   };
 }
@@ -200,20 +219,21 @@ interface Runner {
   hop: number;
   shout?: string;
   tumble?: boolean;
-  jacket: string;
-  hat: string;
+  jacket: number;
+  hat: number;
+  outfit: Outfit;
 }
 
 /** Skiers who had for some reason been hiding behind the letters. */
 function runners(upper: Letter[], lower: Letter[]): Runner[] {
   const behind = (l: Letter, k = 0.5) => l.x + l.w * l.scale * k;
   return [
-    { x: behind(upper[0], 0.6), ground: 160, dir: -1, speed: 520, delay: 0.08, hop: 18, shout: "Aaah!", jacket: "#e8a417", hat: "#1f5fd1" },
-    { x: behind(upper[3], 0.7), ground: 160, dir: 1, speed: 460, delay: 0.2, hop: 10, jacket: "#8a3fa0", hat: "#e8a417" },
-    { x: behind(upper[4], 0.4), ground: 160, dir: 1, speed: 380, delay: 0.32, hop: 60, shout: "Han kjører rett på!", jacket: "#2f5fb0", hat: "#c8342b" },
-    { x: behind(lower[2], 0.5), ground: 300, dir: -1, speed: 430, delay: 0.12, hop: 95, jacket: "#e8791a", hat: "#2f7d4a" },
-    { x: behind(lower[3], 0.5), ground: 300, dir: 1, speed: 360, delay: 0.05, hop: 0, tumble: true, jacket: "#c8342b", hat: "#ffffff" },
-    { x: behind(lower[4], 0.6), ground: 300, dir: 1, speed: 470, delay: 0.25, hop: 14, jacket: "#3fa0a0", hat: "#8a3fa0" },
+    { x: behind(upper[0], 0.6), ground: 160, dir: -1, speed: 520, delay: 0.08, hop: 18, shout: "Aaah!", jacket: 0xe8a417, hat: 0x1f5fd1, outfit: "fitness" },
+    { x: behind(upper[3], 0.7), ground: 160, dir: 1, speed: 460, delay: 0.2, hop: 10, jacket: 0x8a3fa0, hat: 0xe8a417, outfit: "racer" },
+    { x: behind(upper[4], 0.4), ground: 160, dir: 1, speed: 380, delay: 0.32, hop: 60, shout: "Han kjører rett på!", jacket: 0x2f5fb0, hat: 0xc8342b, outfit: "fitness" },
+    { x: behind(lower[2], 0.5), ground: 300, dir: -1, speed: 430, delay: 0.12, hop: 95, jacket: 0xe8791a, hat: 0x2f7d4a, outfit: "family" },
+    { x: behind(lower[3], 0.5), ground: 300, dir: 1, speed: 360, delay: 0.05, hop: 0, tumble: true, jacket: 0xc8342b, hat: 0xffffff, outfit: "family" },
+    { x: behind(lower[4], 0.6), ground: 300, dir: 1, speed: 470, delay: 0.25, hop: 14, jacket: 0x3fa0a0, hat: 0x8a3fa0, outfit: "racer" },
   ];
 }
 
@@ -320,7 +340,7 @@ export class StartScreen {
     const front = el("g", { filter: "url(#start-shadow)" }, scene);
 
     const people = runners(upper, lower).map((r) => {
-      const fig = skier(hiding, r.jacket, r.hat);
+      const fig = skier(hiding, r);
       const bubble = r.shout ? shout(scene, r.shout) : null;
       return { r, fig, bubble };
     });
@@ -328,8 +348,8 @@ export class StartScreen {
     // The skijorer and his dogs, badly hidden behind the N.
     const N = lower[5];
     const team = el("g", {}, hiding);
-    const owner = skier(team, "#2f7d4a", "#23323d", { beard: "#c0561e", poles: false });
-    const dogs = ["#8e959f", "#5d636c"].map((coat) => husky(team, coat));
+    const owner = skier(team, SKIJORER);
+    const dogs = [0, 1].map((dog) => husky(team, dog));
     const leash = el("path", { d: "", fill: "none", stroke: "#c8342b", "stroke-width": 1.6 }, team);
     const teamShout = shout(scene, "Manu! Nanook! Vent!");
     const teamStart = N.x + N.w * N.scale * 0.45;
@@ -523,12 +543,18 @@ export class StartScreen {
       const lean = s > 0 ? -18 + Math.min(1, s / 0.6) * 34 : 0;
       owner.root.setAttribute("transform", `translate(${ox} 300) scale(${FIGURE})`);
       owner.pose(s > 0 ? s * 10 : 0, lean);
+      const dogX = (i: number) => ox + (46 + i * 38 + (s > 0 ? Math.min(14, s * 40) : 0)) * FIGURE;
       dogs.forEach((d, i) => {
-        const dx = ox + (46 + i * 30 + (s > 0 ? Math.min(14, s * 40) : 0)) * FIGURE;
+        const dx = dogX(i);
         d.root.setAttribute("data-at", `translate(${dx} 300) scale(${FIGURE})`);
-        d.gallop(s > 0 ? s * 26 + i : Math.sin(t * 4 + i) * 0.4);
+        d.gallop(s > 0 ? s * 15 + i * 2.3 : 0);
       });
-      leash.setAttribute("d", `M${ox + 10 * FIGURE} ${300 - 18 * FIGURE} Q${ox + 30 * FIGURE} ${300 - (s > 0 ? 14 : 4) * FIGURE} ${ox + 36 * FIGURE} ${300 - 11 * FIGURE}`);
+      const tip = (lean * Math.PI) / 180;
+      const [bx, by] = [BELT[0] * Math.cos(tip) - BELT[1] * Math.sin(tip), BELT[0] * Math.sin(tip) + BELT[1] * Math.cos(tip)];
+      // To the harness over the first dog's tail.
+      const tail = [dogX(0) + DOG_TAIL[0] * DOG_SCALE * FIGURE, 300 - DOG_TAIL[2] * DOG_SCALE * FIGURE];
+      const mid = [(ox + bx * FIGURE + tail[0]) / 2, Math.max(300 + by * FIGURE, tail[1]) + (s > 0 ? 2 : 10) * FIGURE];
+      leash.setAttribute("d", `M${ox + bx * FIGURE} ${300 + by * FIGURE} Q${mid[0]} ${mid[1]} ${tail[0]} ${tail[1]}`);
       if (s > 0 && team.parentNode !== front) {
         front.appendChild(team);
       }

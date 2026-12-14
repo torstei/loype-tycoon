@@ -96,6 +96,13 @@ hcz = nz + 0.085
 head = sphere(0.095, segs=12, at=(hcx, 0, hcz))
   | mat("skin", color=(0.9, 0.72, 0.58), roughness=0.6)
 
+# A full red beard and a hip belt for the dog line: the skijorer, who skis without poles.
+beard = sphere(0.08, segs=10) | scale(0.85, 1.1, 1.15) | move(hcx + 0.04, 0, hcz - 0.055)
+  | mat("beard", color=(0.75, 0.34, 0.12), roughness=0.9)
+
+belt = cyl(0.15, 0.065, segs=12, z0=0) | scale(0.97, 1.17, 1) | move(hx, 0, hz - 0.02)
+  | mat("belt", color=(0.9, 0.38, 0.1), roughness=0.7)
+
 # Hats: a knitted beanie (with a bobble for the Sunday family), a headband and glasses for the racer.
 beanie = revolve([(0, 0), (0.104, 0), (0.104, 0.03), (0.095, 0.07), (0.075, 0.105), (0.04, 0.125), (0, 0.13)], segs=12)
   | move(hcx - 0.005, 0, hcz + 0.005)

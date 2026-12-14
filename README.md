@@ -236,7 +236,15 @@ Skiers in a picture are a 3D model too (`models/skier/skier.sculta`), in classic
 each faces the way they are skiing, at the moment of the stride the map shows, in their own jacket
 and hat. The søndagsfamilie carries a backpack and a bobble hat, the mosjonist a beanie, and the
 lycraløper a suit in one colour, a headband and sunglasses; after dark they all wear headlamps.
+The same model, baked to sprites in the browser, draws the skiers on the map and in the opening,
+and the red-bearded skijorer, who skis without poles on a belt behind his dogs.
 `tools/pack_skier.py` rebuilds `game/src/skier-data.ts`.
+
+His huskies, Manu and Nanook, are the procedural sled dog from the mushing simulator
+(`web/src/dog.ts` there), baked through one stride of a lope at lower detail: they pull him in
+pictures taken near him, on the map and in the opening. With that project checked out next to this
+one, or at `MUSHING=/path/to/mushing-simulator`, `tools/pack_dogs.mjs` rebuilds
+`game/src/dog-data.ts`.
 
 ### Seasons
 

@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
-import { BAKE, headlampOffset, skierFrame, UNITS_PER_METRE, type SkierLook } from "./skiersprites";
+import { headlampOffset, MAP_VIEW, skierFrame, UNITS_PER_METRE, type SkierLook } from "./modelsprites";
 import type { Outfit } from "./skiermodel";
 import { GameClock, holiday, isWeekend, sunTimes } from "./clock";
 import { GameMap } from "./map";
@@ -75,179 +75,29 @@ function pick<T>(xs: T[]): T {
   return xs[Math.floor(Math.random() * xs.length)];
 }
 
-const PANTS = 0x23323d;
-const SKIN = 0xf2c9a0;
-
-export interface Looks {
-  beard?: number;
-  poles?: boolean;
-  /** Drawn from the 3D model in this kind's kit, instead of the drawn figure. */
-  outfit?: Outfit;
-}
-
-function stick(length: number, width: number, colour: number): Graphics {
-  return new Graphics().moveTo(0, 0).lineTo(0, length).stroke({ width, color: colour, cap: "round" });
-}
-
-/** Side view, facing right, feet at the origin. */
-class SideFigure {
-  readonly root = new Container();
-  private readonly legs = [0, 1].map(() => stick(5, 1.5, PANTS));
-  private readonly arms: Graphics[];
-  private readonly poles = [0, 1].map(() => stick(8, 0.6, 0x55606b));
-
-  constructor(jacket: number, hat: number, looks: Looks) {
-    this.arms = [0, 1].map(() => stick(3.2, 1.2, jacket));
-    const body = new Container();
-    const beard = new Graphics();
-    if (looks.beard !== undefined) {
-      beard.poly([0.2, -5.2, 2.3, -5.4, 1.6, -3.4, 0.6, -3.8]).fill(looks.beard);
-    }
-    body.addChild(
-      new Graphics().roundRect(-1.4, -4.2, 2.8, 4.6, 1.2).fill(jacket).stroke({ width: 0.6, color: 0x1d1d22 }),
-      new Graphics()
-        .circle(0.6, -5.8, 1.5)
-        .fill(SKIN)
-        .stroke({ width: 0.5, color: 0x5a3c25 })
-        .poly([-1, -6.2, 0.6, -8.2, 2.2, -6.2])
-        .fill(hat)
-        .circle(0.6, -8.4, 0.7)
-        .fill(0xffffff),
-      beard,
-    );
-    body.position.set(0, -5);
-    body.rotation = 0.25;
-    for (const leg of this.legs) leg.position.set(0, -5);
-    for (const arm of this.arms) arm.position.set(0.4, -8.8);
-    for (const pole of this.poles) pole.position.set(0.4, -8.8);
-    this.root.addChild(this.poles[1], this.arms[1], this.legs[1], this.legs[0], body, this.arms[0], this.poles[0]);
-    for (const pole of this.poles) pole.visible = looks.poles !== false;
-  }
-
-  pose(s: number) {
-    for (const [i, sign] of [[0, 1], [1, -1]] as const) {
-      this.legs[i].rotation = -s * 0.45 * sign;
-      this.arms[i].rotation = s * 0.9 * sign;
-      // Poles plant behind the hand of the arm swinging back.
-      this.poles[i].rotation = s * 0.6 * sign + 0.25;
-    }
-  }
-}
-
-/** Seen from in front (coming towards the viewer) or from behind (skiing away). */
-class EndFigure {
-  readonly root = new Container();
-  private readonly legs = [0, 1].map(() => stick(5, 1.5, PANTS));
-  private readonly arms: Graphics[];
-  private readonly poles = [0, 1].map(() => new Graphics());
-
-  constructor(jacket: number, hat: number, front: boolean, looks: Looks) {
-    this.arms = [0, 1].map(() => stick(3.2, 1.2, jacket));
-    this.legs.forEach((leg, i) => leg.position.set(i === 0 ? -0.9 : 0.9, -5));
-    this.arms.forEach((arm, i) => arm.position.set(i === 0 ? -1.7 : 1.7, -8.6));
-    const head = new Graphics().circle(0, -10.4, 1.5).fill(front ? SKIN : 0x6b4a2f).stroke({ width: 0.5, color: 0x5a3c25 });
-    if (front) {
-      head.circle(-0.55, -10.5, 0.25).circle(0.55, -10.5, 0.25).fill(0x23323d);
-      if (looks.beard !== undefined) {
-        head.poly([-1.4, -10, 1.4, -10, 0.9, -8.1, 0, -7.6, -0.9, -8.1]).fill(looks.beard);
-      }
-    }
-    head.poly([-1.6, -11, 0, -13, 1.6, -11]).fill(hat).circle(0, -13.2, 0.7).fill(0xffffff);
-    const torso = new Graphics().roundRect(-1.7, -9.2, 3.4, 4.6, 1.2).fill(jacket).stroke({ width: 0.6, color: 0x1d1d22 });
-    if (!front) {
-      torso.roundRect(-1.1, -8.6, 2.2, 2.4, 0.6).fill({ color: 0x000000, alpha: 0.18 });
-    }
-    this.root.addChild(...this.poles, ...this.legs, torso, ...this.arms, head);
-    for (const pole of this.poles) pole.visible = looks.poles !== false;
-  }
-
-  pose(s: number) {
-    for (const [i, sign] of [[0, 1], [1, -1]] as const) {
-      const side = i === 0 ? -1 : 1;
-      // Seen end-on, a leg swinging forward mostly just looks shorter.
-      this.legs[i].scale.y = 1 - Math.max(0, s * sign) * 0.25;
-      this.arms[i].scale.y = 1 - Math.abs(s) * 0.35;
-      this.arms[i].rotation = side * (0.25 + Math.max(0, -s * sign) * 0.25) * -1;
-      const handX = side * (2.3 + Math.max(0, -s * sign) * 0.6);
-      const handY = -6 - Math.max(0, s * sign) * 0.8;
-      this.poles[i].clear().moveTo(handX, handY).lineTo(side * 3.4, 0.4 - s * sign * 1.2).stroke({ width: 0.6, color: 0x55606b });
-    }
-  }
-}
-
 /**
- * A little cross-country skier in diagonal stride, with a shadow on the ground that turns with
- * the track: baked from the 3D model when `looks.outfit` is given, drawn by hand otherwise.
+ * A little cross-country skier in diagonal stride, baked from the 3D model, with a shadow on the
+ * ground that turns with the track.
  */
 export class SkierSprite {
   readonly root = new Container();
   private readonly shadow = new Graphics().ellipse(0, 0, 5, 1.6).fill({ color: 0x3c548c, alpha: 0.22 });
-  private readonly figure: DrawnFigure | ModelFigure;
+  private readonly figure = new Sprite();
 
-  constructor(jacket: number, hat: number, scale: number, looks: Looks = {}) {
-    this.figure = looks.outfit ? new ModelFigure({ outfit: looks.outfit, jacket, hat }) : new DrawnFigure(jacket, hat, looks);
-    this.root.addChild(this.shadow, this.figure.root);
+  constructor(
+    private readonly look: SkierLook,
+    scale: number,
+  ) {
+    this.figure.scale.set(UNITS_PER_METRE / MAP_VIEW.scale);
+    this.root.addChild(this.shadow, this.figure);
     this.root.scale.set(scale);
   }
 
   pose(stride: number, heading: number) {
     this.shadow.rotation = heading;
-    this.figure.pose(stride, heading);
-  }
-}
-
-/** The skier from the 3D model, baked for the map's view. */
-class ModelFigure {
-  readonly root = new Sprite();
-
-  constructor(private readonly look: SkierLook) {
-    this.root.scale.set(UNITS_PER_METRE / BAKE);
-  }
-
-  pose(stride: number, heading: number) {
     const frame = skierFrame(this.look, heading, stride);
-    this.root.texture = frame.texture;
-    this.root.pivot.set(frame.footX, frame.footY);
-  }
-}
-
-/** Drawn by hand: skis on the ground, and the figure seen from the side, front or back. */
-class DrawnFigure {
-  readonly root = new Container();
-  private readonly ground = new Container();
-  private readonly skis = [0, 1].map(() => new Graphics().roundRect(-4.5, -0.55, 9, 1.1, 0.5).fill(0x3b2a20));
-  private readonly side: SideFigure;
-  private readonly front: EndFigure;
-  private readonly back: EndFigure;
-
-  constructor(jacket: number, hat: number, looks: Looks) {
-    this.ground.addChild(...this.skis);
-    this.side = new SideFigure(jacket, hat, looks);
-    this.front = new EndFigure(jacket, hat, true, looks);
-    this.back = new EndFigure(jacket, hat, false, looks);
-    this.root.addChild(this.ground, this.side.root, this.front.root, this.back.root);
-  }
-
-  pose(stride: number, heading: number) {
-    const s = Math.sin(stride);
-    const c = Math.cos(heading);
-    const along = Math.sin(heading);
-    this.ground.rotation = heading;
-    this.skis[0].x = s * 2.2;
-    this.skis[1].x = -s * 2.2;
-    this.skis[0].y = -0.9;
-    this.skis[1].y = 0.9;
-
-    const sideways = Math.abs(c) >= 0.42;
-    this.side.root.visible = sideways;
-    this.front.root.visible = !sideways && along > 0;
-    this.back.root.visible = !sideways && along <= 0;
-    if (sideways) {
-      this.side.root.scale.x = c < 0 ? -1 : 1;
-      this.side.pose(s);
-    } else {
-      (along > 0 ? this.front : this.back).pose(s);
-    }
+    this.figure.texture = frame.texture;
+    this.figure.pivot.set(frame.footX, frame.footY);
   }
 }
 
@@ -265,7 +115,7 @@ export interface SkierProfile {
 }
 
 function outfitOf(kind: SkierKind): Outfit {
-  return (Object.keys(KINDS) as Outfit[]).find((k) => KINDS[k] === kind) ?? "fitness";
+  return (Object.keys(KINDS) as (keyof typeof KINDS)[]).find((k) => KINDS[k] === kind) ?? "fitness";
 }
 
 export class Skier {
@@ -308,7 +158,7 @@ export class Skier {
   ) {
     this.jacket = pick(kind.jacket);
     this.hat = pick([0xc8342b, 0x2f5fb0, 0xf2c12e, 0xffffff, 0x3aa35a]);
-    this.sprite = new SkierSprite(this.jacket, this.hat, kind.scale, { outfit: outfitOf(kind) });
+    this.sprite = new SkierSprite({ outfit: outfitOf(kind), jacket: this.jacket, hat: this.hat }, kind.scale);
     this.px = start[0] + 0.5;
     this.py = start[1] + 0.5;
     this.target = start;

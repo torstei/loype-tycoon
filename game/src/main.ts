@@ -1822,10 +1822,16 @@ async function main() {
 
   /** What the camera sees for the current aim: the subject from where the player stands, or the view from the subject. */
   /** The skiers out on the track round a camera, except the one the picture is of. */
-  const skiersAround = (camera: [number, number]): NonNullable<View["others"]> =>
-    crowd.skiers
+  const skiersAround = (camera: [number, number]): NonNullable<View["others"]> => {
+    const others: NonNullable<View["others"]> = crowd.skiers
       .filter((s) => !s.done && s.px > 0 && (inspected?.kind !== "skier" || inspected.skier !== s) && Math.hypot(s.px - camera[0], s.py - camera[1]) < OTHERS_RANGE)
       .map((s) => ({ kind: "skier", x: s.px, y: s.py, colour: s.jacket, hat: s.hat, ...s.photoPose }));
+    const team = skijorer.photoPose;
+    if (team && Math.hypot(team.x - camera[0], team.y - camera[1]) < OTHERS_RANGE) {
+      others.push({ kind: "skijorer", ...team });
+    }
+    return others;
+  };
 
   const photoView = (): View | null => {
     const view = framing();
