@@ -11,7 +11,7 @@ string of, little-endian,
     V x 3 i16    positions, 1/4096 m, x forward, y to the left, z up
     T x 3 u16    vertex indices
     T x 3 u8     sRGB colour
-    T x u8       colour taken from the skier: 0 none, 1 jacket, 2 hat, 3 trousers
+    T x u8       colour taken from the skier: 0 none, 1 jacket, 2 hat, 3 trousers; 4 marks a ski
     T x u8       which kinds of skier have the part: 1 family, 2 fitness, 4 racer
 """
 
@@ -30,7 +30,7 @@ SOURCE = ROOT / "models" / "skier" / "skier.sculta"
 OUT = ROOT / "game" / "src" / "skier-data.ts"
 # The left leg forward, the legs passing, the right leg forward.
 STRIDES = [1, 0, -1]
-ROLES = {"jacket": 1, "hat": 2, "pants": 3}
+ROLES = {"jacket": 1, "hat": 2, "pants": 3, "ski": 4}
 FAMILY, FITNESS, RACER = 1, 2, 4
 KINDS = {"backpack": FAMILY, "bobble": FAMILY, "beanie": FAMILY | FITNESS, "headband": RACER, "glasses": RACER}
 

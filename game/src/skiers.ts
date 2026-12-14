@@ -1,4 +1,5 @@
-import { Container, Graphics, Text } from "pixi.js";
+import { Container, Graphics, Sprite, Text } from "pixi.js";
+import { BAKE, headlampOffset, skierFrame, UNITS_PER_METRE, type SkierLook } from "./skiersprites";
 import type { Outfit } from "./skiermodel";
 import { GameClock, holiday, isWeekend, sunTimes } from "./clock";
 import { GameMap } from "./map";
@@ -80,6 +81,8 @@ const SKIN = 0xf2c9a0;
 export interface Looks {
   beard?: number;
   poles?: boolean;
+  /** Drawn from the 3D model in this kind's kit, instead of the drawn figure. */
+  outfit?: Outfit;
 }
 
 function stick(length: number, width: number, colour: number): Graphics {
@@ -173,26 +176,56 @@ class EndFigure {
 }
 
 /**
- * A little cross-country skier in diagonal stride. Skis and shadow lie on the ground and
- * turn with the track; the upright figure shows its side, front or back depending on heading.
+ * A little cross-country skier in diagonal stride, with a shadow on the ground that turns with
+ * the track: baked from the 3D model when `looks.outfit` is given, drawn by hand otherwise.
  */
 export class SkierSprite {
+  readonly root = new Container();
+  private readonly shadow = new Graphics().ellipse(0, 0, 5, 1.6).fill({ color: 0x3c548c, alpha: 0.22 });
+  private readonly figure: DrawnFigure | ModelFigure;
+
+  constructor(jacket: number, hat: number, scale: number, looks: Looks = {}) {
+    this.figure = looks.outfit ? new ModelFigure({ outfit: looks.outfit, jacket, hat }) : new DrawnFigure(jacket, hat, looks);
+    this.root.addChild(this.shadow, this.figure.root);
+    this.root.scale.set(scale);
+  }
+
+  pose(stride: number, heading: number) {
+    this.shadow.rotation = heading;
+    this.figure.pose(stride, heading);
+  }
+}
+
+/** The skier from the 3D model, baked for the map's view. */
+class ModelFigure {
+  readonly root = new Sprite();
+
+  constructor(private readonly look: SkierLook) {
+    this.root.scale.set(UNITS_PER_METRE / BAKE);
+  }
+
+  pose(stride: number, heading: number) {
+    const frame = skierFrame(this.look, heading, stride);
+    this.root.texture = frame.texture;
+    this.root.pivot.set(frame.footX, frame.footY);
+  }
+}
+
+/** Drawn by hand: skis on the ground, and the figure seen from the side, front or back. */
+class DrawnFigure {
   readonly root = new Container();
   private readonly ground = new Container();
   private readonly skis = [0, 1].map(() => new Graphics().roundRect(-4.5, -0.55, 9, 1.1, 0.5).fill(0x3b2a20));
   private readonly side: SideFigure;
   private readonly front: EndFigure;
   private readonly back: EndFigure;
-  private readonly upright = new Container();
 
-  constructor(jacket: number, hat: number, scale: number, looks: Looks = {}) {
-    this.ground.addChild(new Graphics().ellipse(0, 0, 5, 1.6).fill({ color: 0x3c548c, alpha: 0.22 }), ...this.skis);
+  constructor(jacket: number, hat: number, looks: Looks) {
+    this.ground.addChild(...this.skis);
     this.side = new SideFigure(jacket, hat, looks);
     this.front = new EndFigure(jacket, hat, true, looks);
     this.back = new EndFigure(jacket, hat, false, looks);
-    this.upright.addChild(this.side.root, this.front.root, this.back.root);
-    this.root.addChild(this.ground, this.upright);
-    this.root.scale.set(scale);
+    this.root.addChild(this.ground, this.side.root, this.front.root, this.back.root);
   }
 
   pose(stride: number, heading: number) {
@@ -229,6 +262,10 @@ export interface SkierProfile {
   /** How the trip has been so far, 0 … 1; null before the first tile. */
   mood: number | null;
   cabin: boolean;
+}
+
+function outfitOf(kind: SkierKind): Outfit {
+  return (Object.keys(KINDS) as Outfit[]).find((k) => KINDS[k] === kind) ?? "fitness";
 }
 
 export class Skier {
@@ -271,7 +308,7 @@ export class Skier {
   ) {
     this.jacket = pick(kind.jacket);
     this.hat = pick([0xc8342b, 0x2f5fb0, 0xf2c12e, 0xffffff, 0x3aa35a]);
-    this.sprite = new SkierSprite(this.jacket, this.hat, kind.scale);
+    this.sprite = new SkierSprite(this.jacket, this.hat, kind.scale, { outfit: outfitOf(kind) });
     this.px = start[0] + 0.5;
     this.py = start[1] + 0.5;
     this.target = start;
@@ -438,8 +475,7 @@ export class Skier {
 
   /** How the skier stands for a photo: which kind, the way they face on the map, and how far into a stride. */
   get photoPose(): { outfit: Outfit; heading: number; stride: number } {
-    const outfit = (Object.keys(KINDS) as Outfit[]).find((k) => KINDS[k] === this.kind) ?? "fitness";
-    return { outfit, heading: this.shownHeading, stride: this.stride };
+    return { outfit: outfitOf(this.kind), heading: this.shownHeading, stride: this.stride };
   }
 
   /** A beam on the snow ahead and the lamp itself, drawn above the night overlay. */
@@ -453,9 +489,10 @@ export class Skier {
       .lineTo(x + Math.cos(a + spread) * reach, y + Math.sin(a + spread) * reach)
       .closePath()
       .fill({ color: 0xfff4c8, alpha: 0.3 * darkness });
-    const headY = y - (Math.abs(Math.cos(a)) >= 0.42 ? 11 : 12.5) * this.kind.scale;
-    g.circle(x, headY, 3.5).fill({ color: 0xfff4c8, alpha: 0.25 * darkness });
-    g.circle(x, headY, 1.2).fill({ color: 0xfffbe8, alpha: darkness });
+    const [hx, hy] = headlampOffset(a);
+    const [headX, headY] = [x + hx * this.kind.scale, y + hy * this.kind.scale];
+    g.circle(headX, headY, 3.5).fill({ color: 0xfff4c8, alpha: 0.25 * darkness });
+    g.circle(headX, headY, 1.2).fill({ color: 0xfffbe8, alpha: darkness });
   }
 
   get bored(): boolean {

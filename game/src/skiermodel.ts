@@ -4,8 +4,8 @@ import { SKIER_DATA } from "./skier-data";
 export type Outfit = "family" | "fitness" | "racer";
 export const OUTFIT_BIT: Record<Outfit, number> = { family: 1, fitness: 2, racer: 4 };
 
-/** Colours a part takes from the skier rather than the model. */
-export const Role = { NONE: 0, JACKET: 1, HAT: 2, TROUSERS: 3 } as const;
+/** Colours a part takes from the skier rather than the model; `SKI` keeps its own colour. */
+export const Role = { NONE: 0, JACKET: 1, HAT: 2, TROUSERS: 3, SKI: 4 } as const;
 
 /** The skier at one moment of the stride, as triangles in metres: x forward, y to the left, z up. */
 export interface SkierStride {
