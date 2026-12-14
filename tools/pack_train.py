@@ -12,7 +12,9 @@ Writes game/src/train-data.ts: one base64 string of, little-endian,
     T x 3 u16    vertex indices
     T x 3 u8     sRGB colour
     T x u8       flags: 1 for a passenger window, lit after dark; 2 for a head lamp and 4 for a
-                 tail lamp, which shine when they are at the front or the back of the train
+                 tail lamp, which shine when they are at the front or the back of the train; 8 for
+                 the roof and 16 for the bellows, which the map paints lighter to stand out from
+                 above
 """
 
 import base64
@@ -30,7 +32,7 @@ MODELS = ROOT / "models" / "train"
 OUT = ROOT / "game" / "src" / "train-data.ts"
 # A carriage is over 20 m long, past what 1/4096 m fits in 16 bits.
 POS_SCALE = 1024
-FLAGS = {"glass": 1, "headlamp": 2, "taillamp": 4}
+FLAGS = {"glass": 1, "headlamp": 2, "taillamp": 4, "roof": 8, "rubber": 16}
 # Length, whether it has a cab, and what it adds to train.sculta: the end carriage, a plain middle
 # one, and a middle one with the pantograph.
 CARRIAGES = [(22.5, 1, ["cab.sculta"]), (18.5, 0, ["plain.sculta"]), (18.5, 0, ["plain.sculta", "middle.sculta"])]

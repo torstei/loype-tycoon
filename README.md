@@ -257,7 +257,9 @@ wrapping round the cab and a yellow patch on the front. Neighbouring carriages s
 the joint between them, and the middle one carries the pantograph. In a picture the carriages
 hang along the line the train on the map follows, each leaning with the rails from one end to the
 other. After dark the windows are lit, the head lamps shine at the front and the tail lamps at the
-back. `tools/pack_train.py` rebuilds `game/src/train-data.ts` from what every carriage has
+back. On the map the same carriages are baked into sprites seen from the map's angle, a little
+longer than life and much stouter, with the roof painted red, so the train stands out along the
+line. `tools/pack_train.py` rebuilds `game/src/train-data.ts` from what every carriage has
 (`train.sculta`) and what the end ones (`cab.sculta`) and the middle ones (`plain.sculta`,
 `middle.sculta`) add.
 

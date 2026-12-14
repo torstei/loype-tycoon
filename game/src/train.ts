@@ -1,14 +1,17 @@
 import { type Model, type Vec3 } from "./snowcat";
 import { TRAIN_DATA } from "./train-data";
 
-/** Per triangle, what of a carriage shines. */
-export const Shine = {
+/** Per triangle, what part of a carriage it is, where that matters. */
+export const CarPart = {
   /** A passenger window, lit after dark. */
   WINDOW: 1,
   /** Head lamps, at the front of the train. */
   HEAD: 2,
   /** Tail lamps, at the back. */
   TAIL: 4,
+  /** The roof and the bellows, painted lighter on the map, where they are what shows from above. */
+  ROOF: 8,
+  BELLOWS: 16,
 } as const;
 
 const POS_SCALE = 1 / 1024;

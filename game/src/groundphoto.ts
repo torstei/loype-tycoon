@@ -4,7 +4,7 @@ import { Flag, Terrain } from "./terrain";
 import { Part, SNOWCAT, SNOWCAT_CAB, SNOWCAT_DASH, SNOWCAT_LIGHTS, SNOWCAT_SEAT, SNOWCAT_WINDOWS, type Vec3 } from "./snowcat";
 import { DOG_COLLAR, DOG_LEAD, DOG_SPACING, DOG_TAIL, DOGS, dogFrame } from "./dogmodel";
 import { Bough, SPRUCE, SPRUCE_FAR } from "./spruce";
-import { RAIL_HEIGHT, Shine, TRAIN_LIGHTS, TRAIN_SET } from "./train";
+import { RAIL_HEIGHT, CarPart, TRAIN_LIGHTS, TRAIN_SET } from "./train";
 import { OUTFIT_BIT, Role, SKIER_BELT, SKIER_HEADLAMP, SKIJORER, strideFrame, type Outfit } from "./skiermodel";
 import { Condition, TrackNetwork } from "./tracks";
 
@@ -876,12 +876,12 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
           const [up, down] = [elevAt(...nose), elevAt(...tail)];
           const world = (a: number, b: number, z: number): Vec3 =>
             [mx + ux * a + uy * b, my + uy * a - ux * b, (up + down) / 2 + (a * (up - down)) / chord + z + RAIL_HEIGHT];
-          const lamp = i === 0 ? Shine.HEAD : Shine.TAIL;
-          const shining = (t: number) => (!!(model.flags[t] & Shine.WINDOW) && night > 0.3) || (!!(model.flags[t] & lamp) && night > 0.2);
+          const lamp = i === 0 ? CarPart.HEAD : CarPart.TAIL;
+          const shining = (t: number) => (!!(model.flags[t] & CarPart.WINDOW) && night > 0.3) || (!!(model.flags[t] & lamp) && night > 0.2);
           drawMesh(world, model.positions, model.indices, (t) => {
             const flags = model.flags[t];
             if (shining(t)) {
-              return flags & Shine.WINDOW ? [255, 214, 130] : flags & Shine.HEAD ? [255, 248, 225] : [255, 40, 30];
+              return flags & CarPart.WINDOW ? [255, 214, 130] : flags & CarPart.HEAD ? [255, 248, 225] : [255, 40, 30];
             }
             return [model.colours[t * 3], model.colours[t * 3 + 1], model.colours[t * 3 + 2]];
           }, shining);

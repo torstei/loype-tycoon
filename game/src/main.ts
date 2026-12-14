@@ -108,7 +108,7 @@ const PHOTO_LENS = {
 };
 const PHOTO_MAX_ZOOM = 4.5;
 /** How far ahead of the leading carriage's middle the driver sits. */
-const TRAIN_CAB_AHEAD_M = 12;
+const TRAIN_CAB_AHEAD_M = 10;
 /** How far the driver can turn their head from straight out of a window, in radians. */
 const CAB_TURN = 0.45;
 /** The map zoom step "Gå til" shows a snowcat at, at least. */
