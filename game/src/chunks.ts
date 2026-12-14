@@ -1,7 +1,22 @@
 import { Container, Sprite, Texture } from "pixi.js";
 import { GameMap } from "./map";
 import { Ground, snowKey } from "./melt";
-import { CHUNK, landscapeFields, LandscapeFields, PX, renderChunk } from "./render";
+import { CHUNK, ChunkDrawing, landscapeFields, LandscapeFields, PX, renderChunk, SHADOW_SCALE } from "./render";
+import { renderShadows } from "./shadows";
+import { Sun, sunStep } from "./sun";
+
+/** Milliseconds a frame may spend drawing shadows again as the sun moves. */
+const SHADOW_BUDGET_MS = 4;
+
+interface Chunk {
+  sprite: Sprite;
+  used: number;
+  snow: string;
+  drawing: ChunkDrawing;
+  shadow?: Sprite;
+  /** The sun the shadow was drawn for; empty when it must be drawn again. */
+  sun: string;
+}
 
 /** Chunks kept drawn at once; each is 800×800 px, so this caps the landscape at about 100 MB. */
 const MAX_CHUNKS = 40;
@@ -10,12 +25,17 @@ const MAX_CHUNKS = 40;
  * The detailed landscape, drawn chunk by chunk as it comes into view and forgotten again when
  * it has been out of view the longest. The overview map underneath stands in until a chunk is ready.
  * When the snow changes enough to show, chunks in view are drawn again one by one, each staying
- * as it was until its new drawing replaces it.
+ * as it was until its new drawing replaces it. The sun's shadows lie on top, in a layer of their
+ * own, drawn again as the sun moves.
  */
 export class LandscapeChunks {
   readonly layer = new Container();
+  private readonly land = new Container();
+  private readonly shade = new Container();
   readonly fields: LandscapeFields;
-  private readonly chunks = new Map<string, { sprite: Sprite; used: number; snow: string }>();
+  private readonly chunks = new Map<string, Chunk>();
+  private sun: Sun = { altitude: 0, azimuth: Math.PI };
+  private sunKey = "";
   private current: Ground | undefined;
   private snow = "vinter";
   private readonly lowest: number;
@@ -27,6 +47,8 @@ export class LandscapeChunks {
 
   constructor(private readonly map: GameMap) {
     this.fields = landscapeFields(map);
+    this.layer.addChild(this.land, this.shade);
+    this.shade.alpha = 0;
     this.cols = Math.ceil(map.width / CHUNK);
     this.rows = Math.ceil(map.height / CHUNK);
     let lowest = Infinity;
@@ -57,6 +79,20 @@ export class LandscapeChunks {
   /** What the ground looks like: the same key means the same drawing. */
   snowKey(ground: Ground): string {
     return snowKey(ground, this.lowest, this.highest, this.deepestNeed);
+  }
+
+  /**
+   * Where the sun stands, and how strongly its shadows show: none at night, faint under cloud.
+   * The shadows follow it in steps, a few chunks a frame.
+   */
+  setSun(sun: Sun, strength: number) {
+    this.shade.alpha = strength;
+    if (strength <= 0) {
+      return;
+    }
+    const step = sunStep(sun);
+    this.sun = step.sun;
+    this.sunKey = step.key;
   }
 
   /** The ground the chunks are drawn for, or nothing in deep winter. */
@@ -95,6 +131,25 @@ export class LandscapeChunks {
         break;
       }
     }
+    if (this.shade.alpha > 0) {
+      const stale: [number, number][] = [];
+      for (let cy = cy0; cy <= cy1; cy++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const c = this.chunks.get(`${cx},${cy}`);
+          if (c && c.sun !== this.sunKey) {
+            stale.push([cx, cy]);
+          }
+        }
+      }
+      stale.sort((a, b) => Math.hypot(a[0] + 0.5 - midX, a[1] + 0.5 - midY) - Math.hypot(b[0] + 0.5 - midX, b[1] + 0.5 - midY));
+      const shadeStart = performance.now();
+      for (const [cx, cy] of stale) {
+        this.drawShadow(cx, cy);
+        if (performance.now() - shadeStart > (budgetMs > 100 ? budgetMs : SHADOW_BUDGET_MS)) {
+          break;
+        }
+      }
+    }
     this.evict();
   }
 
@@ -104,6 +159,9 @@ export class LandscapeChunks {
       for (let cx = 0; cx < this.cols; cx++) {
         if (this.chunks.get(`${cx},${cy}`)?.snow !== this.snow) {
           this.draw(cx, cy);
+        }
+        if (this.shade.alpha > 0 && this.chunks.get(`${cx},${cy}`)?.sun !== this.sunKey) {
+          this.drawShadow(cx, cy);
         }
       }
     }
@@ -115,11 +173,25 @@ export class LandscapeChunks {
 
   private draw(cx: number, cy: number) {
     const key = `${cx},${cy}`;
-    const sprite = new Sprite(Texture.from(renderChunk(this.map, cx, cy, this.fields, this.current)));
+    const drawing = renderChunk(this.map, cx, cy, this.fields, this.current);
+    const sprite = new Sprite(Texture.from(drawing.canvas));
     sprite.position.set(cx * CHUNK * PX, cy * CHUNK * PX);
-    this.layer.addChild(sprite);
-    this.chunks.get(key)?.sprite.destroy({ texture: true, textureSource: true });
-    this.chunks.set(key, { sprite, used: this.frame, snow: this.snow });
+    this.land.addChild(sprite);
+    const old = this.chunks.get(key);
+    old?.sprite.destroy({ texture: true, textureSource: true });
+    // The old shadow stays until the new one is drawn: it is near enough.
+    this.chunks.set(key, { sprite, used: this.frame, snow: this.snow, drawing, shadow: old?.shadow, sun: "" });
+  }
+
+  private drawShadow(cx: number, cy: number) {
+    const c = this.chunks.get(`${cx},${cy}`)!;
+    const shadow = new Sprite(Texture.from(renderShadows(this.map, cx, cy, this.sun, c.drawing, { highest: this.highest })));
+    shadow.position.set(cx * CHUNK * PX, cy * CHUNK * PX);
+    shadow.scale.set(1 / SHADOW_SCALE);
+    this.shade.addChild(shadow);
+    c.shadow?.destroy({ texture: true, textureSource: true });
+    c.shadow = shadow;
+    c.sun = this.sunKey;
   }
 
   private evict() {
@@ -132,6 +204,7 @@ export class LandscapeChunks {
         break;
       }
       c.sprite.destroy({ texture: true, textureSource: true });
+      c.shadow?.destroy({ texture: true, textureSource: true });
       this.chunks.delete(key);
     }
   }

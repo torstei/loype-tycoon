@@ -10,8 +10,8 @@ const LAMP_SPACING = [6, 6, 4, 2];
 const LIT_HOUSES = 0.8;
 const WARM = 0xffd98a;
 /** How tall street lamps stand on the map, in pixels: those on the main roads over a house's ridge. */
-const MAIN_POLE = 11;
-const VILLAGE_POLE = 7;
+export const MAIN_POLE = 11;
+export const VILLAGE_POLE = 7;
 
 /** Where a lamp's pole stands, in map pixels, for drawing it among the houses and trees. */
 export function lampFoot(l: StreetLamp, px: number): { x: number; y: number } {
