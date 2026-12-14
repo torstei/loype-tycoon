@@ -180,8 +180,8 @@ the lighting-up, the slow traffic on RV4 past the house and the dark after Tjuge
 driver post about the tracks. Posts come from what happens in the game. Each comes with a photo taken
 on the spot at eye height: a small software renderer builds the view from the height model, forest,
 houses, roads and the track itself (corduroy and classic grooves, or ice and new snow), lit for
-the time of day, with the street lamps and lit windows after dark. Trees, skiers, the snowcat and
-the moose are drawn as outlined cartoon shapes. Good-weather posts are taken facing the sun, to show
+the time of day, with the street lamps and lit windows after dark. The spruces, skiers and the snowcat
+are 3D models; the moose is drawn as an outlined cartoon shape. Good-weather posts are taken facing the sun, to show
 off, with rays and a lens flare. Posts can be about:
 - the driver out grooming at night;
 - a perfect cold, sunny day on fresh track;
@@ -245,6 +245,11 @@ His huskies, Manu and Nanook, are the procedural sled dog from the mushing simul
 pictures taken near him, on the map and in the opening. With that project checked out next to this
 one, or at `MUSHING=/path/to/mushing-simulator`, `tools/pack_dogs.mjs` rebuilds
 `game/src/dog-data.ts`.
+
+The spruces in a picture are a 3D model as well (`models/spruce/spruce.sculta`): four drooping
+skirts of branches with snow on their shoulders, lit on the side facing the sun. Each tree is turned,
+slimmed and tinted by its own seed, and trees far off are drawn from a plainer version of the
+model with fewer branches. `tools/pack_spruce.py` rebuilds `game/src/spruce-data.ts`.
 
 ### Seasons
 
