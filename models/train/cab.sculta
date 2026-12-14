@@ -1,0 +1,43 @@
+# The driver's end: a nose sweeping down to the coupler, a dark windscreen wrapping round it, and a
+# bogie under the cab. Follows train.sculta.
+
+doors = box(1.4, 2 * side + 0.03, 2.2, at=(back + 2.0 + 0.0, 0, bottom + 1.2))
+  | mat("door", color=(0.8, 0.82, 0.85), roughness=0.5)
+
+door_glass = box(0.9, 2 * side + 0.05, 1.0, at=(back + 2.0, 0, 2.5))
+  | mat("glass", color=(0.1, 0.13, 0.18), roughness=0.1)
+
+# The nose, in sections from where the body ends to the tip: red below, and a windscreen wrapping
+# round it and up over the top to the roof.
+def _nose_x(f) = front + f * (nose_length - 0.35)
+nose = _along([_lower(_nose_x(0), side, bottom, 2.25), _lower(_nose_x(0.4), 1.4, bottom, 2.15), _lower(_nose_x(0.7), 1.28, bottom + 0.04, 2.0),
+               _lower(_nose_x(0.9), 1.08, bottom + 0.1, 1.9), _lower(_nose_x(1), 0.82, bottom + 0.18, 1.85)])
+  | mat("paint", color=(0.78, 0.12, 0.14), roughness=0.45)
+
+windscreen = _along([_band(_nose_x(0), side, 2.23, 3.55), _band(_nose_x(0.4), 1.4, 2.13, 3.6), _band(_nose_x(0.7), 1.28, 1.98, 3.4),
+                     _band(_nose_x(0.9), 1.08, 1.88, 2.9), _band(_nose_x(1), 0.82, 1.83, 2.42)])
+  | mat("screen", color=(0.08, 0.1, 0.14), roughness=0.1)
+
+# Over the top the windscreen runs on up the slope to where the roof begins.
+screen_top = _along([_upper(_nose_x(0.4), 1.4, 3.58, 4.05), _upper(_nose_x(0.7), 1.28, 3.38, 3.65), _upper(_nose_x(0.9), 1.08, 2.88, 3.02),
+                     _upper(_nose_x(1), 0.82, 2.4, 2.48)])
+  | mat("screen", color=(0.08, 0.1, 0.14), roughness=0.1)
+
+nose_roof = _along([_upper(_nose_x(0), side, 3.53, top), _upper(_nose_x(0.4), 1.4, 3.58, 4.05)])
+  | mat("roof", color=(0.62, 0.65, 0.7), roughness=0.6)
+
+# Yellow on the front, so the train is seen coming.
+warning = box(0.06, 1.5, 0.82, at=(_nose_x(1) + 0.02, 0, bottom + 0.6))
+  | mat("front", color=(0.95, 0.76, 0.1), roughness=0.45)
+
+head_lamps = [box(0.12, 0.3, 0.16, at=(_nose_x(1) + 0.04, 1.0 * (j % 2) - 0.5, 1.6)) for j in range(2)]
+  | mat("headlamp", color=(0.98, 0.97, 0.9), roughness=0.2)
+
+tail_lamps = [box(0.12, 0.16, 0.16, at=(_nose_x(1) + 0.04, 0.5 * (j % 2) - 0.25, 1.6)) for j in range(2)]
+  | mat("taillamp", color=(0.55, 0.06, 0.05), roughness=0.3)
+
+cab_bogie = box(2.9, 2.2, 0.45, at=(length / 2 - 3.4, 0, 0.62))
+  | mat("trim", color=(0.2, 0.2, 0.23), roughness=0.7)
+
+cab_wheels = [cyl(0.43, 0.12, segs=10, axis=y, at=(length / 2 - 3.4 + 2.3 * (j // 2) - 1.15, 1.56 * (j % 2) - 0.78, 0.43)) for j in range(4)]
+  | mat("wheel", color=(0.32, 0.32, 0.34), metallic=0.4, roughness=0.5)

@@ -180,8 +180,8 @@ the lighting-up, the slow traffic on RV4 past the house and the dark after Tjuge
 driver post about the tracks. Posts come from what happens in the game. Each comes with a photo taken
 on the spot at eye height: a small software renderer builds the view from the height model, forest,
 houses, roads and the track itself (corduroy and classic grooves, or ice and new snow), lit for
-the time of day, with the street lamps and lit windows after dark. The spruces, skiers and the snowcat
-are 3D models; the moose is drawn as an outlined cartoon shape. Good-weather posts are taken facing the sun, to show
+the time of day, with the street lamps and lit windows after dark. The spruces, skiers, the snowcat and
+the train are 3D models; the moose is drawn as an outlined cartoon shape. Good-weather posts are taken facing the sun, to show
 off, with rays and a lens flare. Posts can be about:
 - the driver out grooming at night;
 - a perfect cold, sunny day on fresh track;
@@ -250,6 +250,16 @@ The spruces in a picture are a 3D model as well (`models/spruce/spruce.sculta`):
 skirts of branches with snow on their shoulders, lit on the side facing the sun. Each tree is turned,
 slimmed and tinted by its own seed, and trees far off are drawn from a plainer version of the
 model with fewer branches. `tools/pack_spruce.py` rebuilds `game/src/spruce-data.ts`.
+
+The train in a picture is a 3D model too (`models/train/`): a red, articulated five-carriage
+regional train in the style of the low-floor trains on the line, with a swept nose, a dark windscreen
+wrapping round the cab and a yellow patch on the front. Neighbouring carriages share the bogie under
+the joint between them, and the middle one carries the pantograph. In a picture the carriages
+hang along the line the train on the map follows, each leaning with the rails from one end to the
+other. After dark the windows are lit, the head lamps shine at the front and the tail lamps at the
+back. `tools/pack_train.py` rebuilds `game/src/train-data.ts` from what every carriage has
+(`train.sculta`) and what the end ones (`cab.sculta`) and the middle ones (`plain.sculta`,
+`middle.sculta`) add.
 
 ### Seasons
 

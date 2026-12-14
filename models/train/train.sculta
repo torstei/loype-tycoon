@@ -1,0 +1,47 @@
+# Articulated regional electric train for Løype Tycoon's photos: one carriage, from joint to joint.
+# Z up, facing +x, metres; the wheels stand on the rails at z = 0, centred between them. +y is the left.
+# tools/pack_train.py builds game/src/train-data.ts from three carriages, each this with its own
+# length and cab = 1 or 0 prepended and one more file added: an end carriage (cab.sculta), with the
+# driver's cab at +x, and middle ones with and without a pantograph (middle.sculta, plain.sculta).
+# Neighbours share the bogie under the joint between them; each carriage carries the one at its back.
+
+side = 1.44
+bottom = 0.78
+eaves = 3.6
+top = 4.15
+nose_length = 3.6
+back = -length / 2
+front = length / 2 - 0.35 - (nose_length - 0.35) * cab
+
+# A cross-section of the body as a loft section at x: the lower part, square below with the corners
+# cut, and the upper part, rounded over the roof. The loft runs along z, turned to run along x.
+def _lower(x, w, z0, z1) = (x, [(-z0 - 0.15, -w), (-z0, -w + 0.15), (-z0, w - 0.15), (-z0 - 0.15, w), (-z1, w), (-z1, -w)])
+def _upper(x, w, z0, z1) = (x, [(-z0, -w), (-z0, w), (-z1 + min(0.3, (z1 - z0) / 2), 0.97 * w), (-z1, 0.75 * w), (-z1, -0.75 * w), (-z1 + min(0.3, (z1 - z0) / 2), -0.97 * w)])
+def _band(x, w, z0, z1) = (x, [(-z0, -w), (-z0, w), (-z1, w), (-z1, -w)])
+def _along(sections) = loft(sections) | rot(0, 90, 0)
+
+# --- body ---------------------------------------------------------------------------------------------
+body = _along([_lower(back + 0.35, side, bottom, eaves), _lower(front, side, bottom, eaves)])
+  | mat("paint", color=(0.78, 0.12, 0.14), roughness=0.45)
+
+roof = _along([_upper(back + 0.35, side, eaves - 0.02, top), _upper(front, side, eaves - 0.02, top)])
+  | mat("roof", color=(0.62, 0.65, 0.7), roughness=0.6)
+
+# Big windows, low as in a low-floor train, between the door and the ends.
+def _window_x(k) = back + 2.6 + k * (length - 5.2 - 3.25 * cab) / 5
+windows = [box((length - 5.2 - 3.25 * cab) / 5 - 0.4, 2 * side + 0.04, 1.15, at=(_window_x(k) + (length - 5.2 - 3.25 * cab) / 10, 0, 2.45)) for k in range(5)]
+  | mat("glass", color=(0.1, 0.13, 0.18), roughness=0.1)
+
+skirt = box(length - 1.6 - 3 * cab, 2 * side - 0.1, 0.3, at=(back + (length - 1.6 - 3 * cab) / 2 + 0.8, 0, bottom))
+  | mat("trim", color=(0.2, 0.2, 0.23), roughness=0.7)
+
+# Wide bellows at the joint behind: they reach over it into the next carriage.
+bellows = box(0.75, 2.5, 2.9, at=(back, 0, bottom + 1.55))
+  | mat("rubber", color=(0.1, 0.1, 0.11), roughness=0.9)
+
+# --- the bogie under the joint behind --------------------------------------------------------------------
+joint_bogie = box(2.9, 2.2, 0.45, at=(back, 0, 0.62))
+  | mat("trim", color=(0.2, 0.2, 0.23), roughness=0.7)
+
+joint_wheels = [cyl(0.43, 0.12, segs=10, axis=y, at=(back + 2.3 * (j // 2) - 1.15, 1.56 * (j % 2) - 0.78, 0.43)) for j in range(4)]
+  | mat("wheel", color=(0.32, 0.32, 0.34), metallic=0.4, roughness=0.5)

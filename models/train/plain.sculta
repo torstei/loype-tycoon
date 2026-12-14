@@ -1,0 +1,7 @@
+# A middle carriage: wide doors in the middle of each side. Follows train.sculta.
+
+doors = box(1.6, 2 * side + 0.03, 2.2, at=(0, 0, bottom + 1.2))
+  | mat("door", color=(0.8, 0.82, 0.85), roughness=0.5)
+
+door_glass = [box(0.55, 2 * side + 0.05, 1.0, at=(x, 0, 2.5)) for x in [-0.4, 0.4]]
+  | mat("glass", color=(0.1, 0.13, 0.18), roughness=0.1)
