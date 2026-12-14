@@ -1,5 +1,6 @@
 import { Graphics } from "pixi.js";
 import { GameMap } from "./map";
+import { houseAt } from "./buildings";
 import { hash, housePosition, PX } from "./render";
 import { Flag, Terrain } from "./terrain";
 
@@ -8,6 +9,46 @@ const LAMP_SPACING = [6, 6, 4, 2];
 /** Most Norwegians leave the outside light on; a few do not. */
 const LIT_HOUSES = 0.8;
 const WARM = 0xffd98a;
+/** How tall street lamps stand on the map, in pixels: those on the main roads over a house's ridge. */
+const MAIN_POLE = 11;
+const VILLAGE_POLE = 7;
+
+/** Where a lamp's pole stands, in map pixels, for drawing it among the houses and trees. */
+export function lampFoot(l: StreetLamp, px: number): { x: number; y: number } {
+  const reach = l.main ? 5 : 0;
+  return { x: l.x * px + l.nx * reach, y: l.y * px + l.ny * reach };
+}
+
+/** A street lamp's pole, arm and head, standing up from the roadside as the houses do. Its light is in nightLights. */
+export function drawLampPost(ctx: CanvasRenderingContext2D, l: StreetLamp, px: number) {
+  const [x, y] = [l.x * px, l.y * px];
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#3a4048";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (l.main) {
+    const [bx, by] = [x + l.nx * 5, y + l.ny * 5];
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx, by - MAIN_POLE);
+    ctx.lineTo(x - l.nx * 1.5, y - l.ny * 1.5 - MAIN_POLE);
+    ctx.stroke();
+    ctx.strokeStyle = "#2b3038";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x + l.nx * 0.5, y + l.ny * 0.5 - MAIN_POLE);
+    ctx.lineTo(x - l.nx * 2, y - l.ny * 2 - MAIN_POLE);
+    ctx.stroke();
+  } else {
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - VILLAGE_POLE);
+    ctx.stroke();
+    ctx.fillStyle = "#2b3038";
+    ctx.beginPath();
+    ctx.ellipse(x, y - VILLAGE_POLE - 0.3, 1.6, 0.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
 
 const builtUp = (map: GameMap, x: number, y: number) => {
   const tx = Math.floor(x);
@@ -25,9 +66,29 @@ const builtUp = (map: GameMap, x: number, y: number) => {
   return false;
 };
 
+export interface StreetLamp {
+  x: number;
+  y: number;
+  /** Across the road, towards the side the lamp stands on. */
+  nx: number;
+  ny: number;
+  main: boolean;
+}
+
+const lampsOf = new WeakMap<GameMap, StreetLamp[]>();
+
 /** Street lamps in tile units: every 50 m on the main roads, sparser through built-up areas. */
-export function streetLamps(map: GameMap): { x: number; y: number; nx: number; ny: number; main: boolean }[] {
-  const out: { x: number; y: number; nx: number; ny: number; main: boolean }[] = [];
+export function streetLamps(map: GameMap): StreetLamp[] {
+  let lamps = lampsOf.get(map);
+  if (!lamps) {
+    lamps = placeLamps(map);
+    lampsOf.set(map, lamps);
+  }
+  return lamps;
+}
+
+function placeLamps(map: GameMap): StreetLamp[] {
+  const out: StreetLamp[] = [];
   for (const line of map.lines) {
     if (line.kind !== "road_name") {
       continue;
@@ -66,34 +127,35 @@ export function streetLamps(map: GameMap): { x: number; y: number; nx: number; n
  * where people live. Drawn once; fade in with the dark by setting the alpha.
  */
 export function nightLights(map: GameMap): Graphics {
-  const lamps: [number, number, number][] = [];
+  const lamps: [number, number][] = [];
+  const posts: [number, number][] = [];
   const heads: { x: number; y: number; nx: number; ny: number }[] = [];
   for (const l of streetLamps(map)) {
     if (l.main) {
       heads.push({ x: l.x * PX, y: l.y * PX, nx: l.nx, ny: l.ny });
     } else {
-      lamps.push([l.x * PX, l.y * PX, 1.1]);
+      posts.push([l.x * PX, l.y * PX]);
     }
   }
   for (let ty = 0; ty < map.height; ty++) {
     for (let tx = 0; tx < map.width; tx++) {
       if (map.has(tx, ty, Flag.Building) && !map.has(tx, ty, Flag.Road | Flag.LargeBuilding) && hash(tx, ty, 61) < LIT_HOUSES) {
-        const { x, y } = housePosition(tx, ty);
-        lamps.push([x + 12, y - 4, 1]);
+        const at = housePosition(tx, ty);
+        const [x, y] = houseAt(tx, ty, at.x, at.y).window;
+        lamps.push([x, y]);
       }
     }
   }
   const g = new Graphics();
   for (const [r, a] of [[PX * 0.9, 0.08], [PX * 0.5, 0.12]]) {
-    for (const [x, y, k] of lamps) {
-      g.circle(x, y, r * k);
+    for (const [x, y] of lamps) {
+      g.circle(x, y, r);
+    }
+    for (const [x, y] of posts) {
+      g.circle(x, y, r * 1.1);
     }
     g.fill({ color: WARM, alpha: a });
   }
-  for (const [x, y, k] of lamps) {
-    g.circle(x, y, 1.2 * k);
-  }
-  g.fill({ color: 0xfff6d8, alpha: 0.95 });
   for (const [r, a] of [[PX * 0.8, 0.09], [PX * 0.45, 0.14]]) {
     for (const h of heads) {
       g.circle(h.x - h.nx * 5, h.y - h.ny * 5, r);
@@ -104,14 +166,17 @@ export function nightLights(map: GameMap): Graphics {
     g.circle(h.x - h.nx * 4.5, h.y - h.ny * 4.5, 3);
   }
   g.fill({ color: 0xfff1c8, alpha: 0.45 });
-  for (const h of heads) {
-    g.moveTo(h.x + h.nx * 5, h.y + h.ny * 5).lineTo(h.x, h.y);
+
+  for (const [x, y] of lamps) {
+    g.circle(x, y, 1.2);
   }
-  g.stroke({ color: 0x3a4048, width: 1, cap: "round" });
-  for (const h of heads) {
-    g.moveTo(h.x + h.nx * 0.5, h.y + h.ny * 0.5).lineTo(h.x - h.nx * 2, h.y - h.ny * 2);
+  for (const [x, y] of posts) {
+    g.circle(x, y - VILLAGE_POLE, 1.3);
   }
-  g.stroke({ color: 0x2b3038, width: 2.4, cap: "round" });
+  for (const h of heads) {
+    g.circle(h.x - h.nx * 0.8, h.y - h.ny * 0.8 - MAIN_POLE + 1.5, 1);
+  }
+  g.fill({ color: 0xfff6d8, alpha: 0.95 });
   g.alpha = 0;
   return g;
 }

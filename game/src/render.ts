@@ -1,4 +1,5 @@
-import { buildingBounds, buildingFoot, drawBuilding } from "./buildings";
+import { buildingBounds, buildingFoot, drawBuilding, drawHouse, HOUSE_ROOFS, houseAt } from "./buildings";
+import { drawLampPost, lampFoot, streetLamps } from "./lights";
 import { GameMap, MapLine } from "./map";
 import { bareGround, blend, cover, Ground, meltNeed } from "./melt";
 import { Flag, Terrain } from "./terrain";
@@ -580,9 +581,6 @@ export function housePosition(tx: number, ty: number): { x: number; y: number } 
   return { x: tx * PX + 1 + hash(tx, ty, 3) * 3, y: ty * PX + 13 + hash(tx, ty, 4) * 2 };
 }
 
-const WALLS = ["#b8433a", "#b8433a", "#c9a045", "#eef0f0", "#8a3b34"];
-const ROOFS = ["#4a4a50", "#6b3a30", "#4a4a50", "#5a5048", "#3e4048"];
-const HOUSES = { snowy: WALLS.map((w) => house(w)), bare: WALLS.map((w, i) => house(w, ROOFS[i])) };
 const NO_TREES = Flag.Road | Flag.Rail | Flag.Building | Flag.ForestRoad;
 
 /** Trees, houses, boulders and tufts for a rectangle, drawn in global pixel coordinates. */
@@ -600,8 +598,9 @@ function drawSprites(map: GameMap, ctx: CanvasRenderingContext2D, cls: Uint8Arra
         continue;
       }
       if (flags & Flag.Building && !(flags & Flag.Road)) {
-        const img = HOUSES[look][Math.floor(hash(tx, ty, 5) * WALLS.length)];
-        items.push({ ...housePosition(tx, ty), img, shadow: 6 });
+        const at = housePosition(tx, ty);
+        const house = houseAt(tx, ty, at.x, at.y);
+        items.push({ ...at, draw: () => drawHouse(ctx, house, look === "bare" ? HOUSE_ROOFS[house.colour] : "#fbfdff"), shadow: 0 });
         continue;
       }
       const steep = slope[map.index(tx, ty)] > MAX_SLOPE && t !== Terrain.Water && t !== Terrain.Built;
@@ -644,6 +643,12 @@ function drawSprites(map: GameMap, ctx: CanvasRenderingContext2D, cls: Uint8Arra
     const [cx, cy] = b.pts[0].map(Math.floor);
     const bare = ground && map.inside(cx, cy) && ground.depthAt(elev[map.index(cx, cy)]) < need[map.index(cx, cy)];
     items.push({ ...buildingFoot(b, PX), draw: () => drawBuilding(ctx, b, PX, bare ? "#4a4a50" : "#fbfdff"), shadow: 0 });
+  }
+  for (const l of streetLamps(map)) {
+    const foot = lampFoot(l, PX);
+    if (foot.x > rx0 - PX && foot.x < rx1 + PX && foot.y > ry0 - PX && foot.y < ry1 + 2 * PX) {
+      items.push({ ...foot, draw: () => drawLampPost(ctx, l, PX), shadow: 0 });
+    }
   }
   // Order by position alone, so overlapping sprites stack the same way in every chunk.
   items.sort((a, b) => a.y - b.y || a.x - b.x);

@@ -28,6 +28,8 @@ export interface BuildingLook {
   wall: string;
   floors: number;
   windows: boolean;
+  /** How tall the walls stand, in map pixels; by default from the floors. */
+  height?: number;
   /** How high a ridged roof rises above the walls, in map pixels; by default from the building's width. */
   ridge?: number;
 }
@@ -83,7 +85,7 @@ export const wallHeight = (floors: number) => 4 + Math.min(floors, 4) * 2.5;
 export function drawBuilding(ctx: CanvasRenderingContext2D, b: LargeBuilding, px: number, roof: string, look: BuildingLook = buildingLook(b)) {
   const { wall, floors, windows } = look;
   const pts = outline(b, px);
-  const wallH = wallHeight(floors);
+  const wallH = look.height ?? wallHeight(floors);
   const up = ([x, y]: Pt, h: number): Pt => [x, y - h];
   ctx.lineJoin = "round";
   ctx.lineWidth = 1;
@@ -149,4 +151,47 @@ export function drawBuilding(ctx: CanvasRenderingContext2D, b: LargeBuilding, px
       }
     }
   }
+}
+
+/** A house on a building tile: its footprint in map pixels, how it looks, and where its chimney and a front window are. */
+export interface House {
+  footprint: LargeBuilding;
+  look: BuildingLook;
+  chimney: Pt;
+  window: Pt;
+}
+
+const HOUSE_WALLS = ["#b8433a", "#b8433a", "#c9a045", "#eef0f0", "#8a3b34"];
+/** The roof of each wall colour once the snow has melted off it. */
+export const HOUSE_ROOFS = ["#4a4a50", "#6b3a30", "#4a4a50", "#5a5048", "#3e4048"];
+
+/**
+ * The house on a building tile, stood where the flat house sprite stood: (x, y) is its left edge and
+ * ground line. Each is turned a little, and some with the gable to the south, so a village is no grid.
+ */
+export function houseAt(tx: number, ty: number, x: number, y: number): House & { colour: number } {
+  const colour = Math.floor(hash(tx, ty, 5) * HOUSE_WALLS.length);
+  const [cx, cy] = [x + 7, y - 3.5];
+  const gableSouth = hash(tx, ty, 9) < 0.2;
+  const long = gableSouth ? 8.5 : 11 + hash(tx, ty, 6) * 2;
+  const deep = gableSouth ? 6.5 : 5 + hash(tx, ty, 7);
+  const turn = (hash(tx, ty, 8) - 0.5) * 0.7 + (gableSouth ? Math.PI / 2 : 0);
+  const u: Pt = [Math.cos(turn), Math.sin(turn)];
+  const v: Pt = [-u[1], u[0]];
+  const corner = (a: number, b: number): Pt => [cx + (u[0] * long * a + v[0] * deep * b) / 2, cy + (u[1] * long * a + v[1] * deep * b) / 2];
+  const look: BuildingLook = { wall: HOUSE_WALLS[colour], floors: 1, windows: true, height: 5, ridge: 3.5 };
+  const wallH = look.height!;
+  const along = 0.3 + hash(tx, ty, 10) * 0.4;
+  const chimney: Pt = [cx + (u[0] * long * (along - 0.5)), cy + (u[1] * long * (along - 0.5)) - wallH - look.ridge!];
+  const front = [corner(-1, 1), corner(1, 1), corner(1, -1), corner(-1, -1)].sort((p, q) => q[1] - p[1]);
+  const window: Pt = [(front[0][0] + front[1][0]) / 2, (front[0][1] + front[1][1]) / 2 - 3.5];
+  return { footprint: { kind: "house", roof: "gabled", pts: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)] }, look, chimney, window, colour };
+}
+
+/** A house as houseAt gives it, with its chimney standing on the ridge. */
+export function drawHouse(ctx: CanvasRenderingContext2D, house: House, roof: string) {
+  drawBuilding(ctx, house.footprint, 1, roof, house.look);
+  const [x, y] = house.chimney;
+  ctx.fillStyle = "#5b4038";
+  ctx.fillRect(x - 1, y - 3, 2, 3.5);
 }
