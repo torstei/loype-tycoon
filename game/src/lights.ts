@@ -77,7 +77,7 @@ export function nightLights(map: GameMap): Graphics {
   }
   for (let ty = 0; ty < map.height; ty++) {
     for (let tx = 0; tx < map.width; tx++) {
-      if (map.has(tx, ty, Flag.Building) && !map.has(tx, ty, Flag.Road) && hash(tx, ty, 61) < LIT_HOUSES) {
+      if (map.has(tx, ty, Flag.Building) && !map.has(tx, ty, Flag.Road | Flag.LargeBuilding) && hash(tx, ty, 61) < LIT_HOUSES) {
         const { x, y } = housePosition(tx, ty);
         lamps.push([x + 12, y - 4, 1]);
       }

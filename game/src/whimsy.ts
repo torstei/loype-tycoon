@@ -544,7 +544,7 @@ export class Whimsy {
 
     for (let ty = 0; ty < map.height; ty++) {
       for (let tx = 0; tx < map.width; tx++) {
-        if (map.has(tx, ty, Flag.Building) && !map.has(tx, ty, Flag.Road) && hash(tx, ty, 90) < 0.18) {
+        if (map.has(tx, ty, Flag.Building) && !map.has(tx, ty, Flag.Road | Flag.LargeBuilding) && hash(tx, ty, 90) < 0.18) {
           const h = housePosition(tx, ty);
           this.chimneys.push({ x: h.x + 10.7, y: h.y - 14, phase: hash(tx, ty, 91) });
         }

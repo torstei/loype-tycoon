@@ -22,6 +22,8 @@ export enum Flag {
   Passage = 1 << 7,
   /** A railway tile where a road or path crosses on the same level: a planovergang with barriers. */
   LevelCrossing = 1 << 10,
+  /** A building tile with only part of a large building on it: drawn as that building, from GameMap.buildings. */
+  LargeBuilding = 1 << 11,
 }
 
 export const TERRAIN_NAMES: Record<Terrain, string> = {
