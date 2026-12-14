@@ -454,6 +454,12 @@ Terrain ids and flag bits are shared between `mapgen.py` and `game/src/terrain.t
 crossings (flag bit 10) are found where a road or path meets the railway in OSM with neither
 on a bridge or in a tunnel.
 
+Buildings of 400 m² or more (schools, barns, blocks of flats, warehouses) are kept as footprints
+in `buildings`, with their OSM building type, a flat or ridged roof and the floors where OSM
+gives them; a barn's footprint is squared off to a rectangle for its roof. Their tiles still carry
+the building flag for the game's rules, and those with no small house on them also bit 11, so the
+map and the photos draw the one large building there instead of a small house on every tile.
+
 Forest roads are OSM `highway=track`, and `unclassified` or `service` roads with
 `access`/`motor_vehicle` set to private, forestry, agricultural or no. Which of them the
 landowner ploughs each winter is in `tools/mapgen/ploughed.json`, as OSM way ids per winter,

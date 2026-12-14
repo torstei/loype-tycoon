@@ -1,6 +1,7 @@
 import { region } from "./region";
-import { Container, Graphics, Text } from "pixi.js";
-import { GameMap } from "./map";
+import { Container, Graphics, Sprite, Text, Texture } from "pixi.js";
+import { BuildingLook, drawBuilding, wallHeight } from "./buildings";
+import { GameMap, LargeBuilding } from "./map";
 import { PX } from "./render";
 import { Crossing, RAIL_LEVEL_CROSSING, TrackNetwork } from "./tracks";
 import { Weather } from "./weather";
@@ -91,32 +92,85 @@ function inWindow(schedule: Schedule, hourOfDay: number): boolean {
   return schedule === "always" || hourOfDay >= 18 || hourOfDay < 7;
 }
 
+const GARAGE_RES = 4;
+/** The garage's footprint in tiles, around a point of the tile it stands on, turned a little as the barns are. */
+const GARAGE = { cx: 0.6, cy: 0.35, long: 1.75, deep: 1.15, turn: (-12 * Math.PI) / 180 };
+const GARAGE_LOOK: BuildingLook = { wall: "#a8382e", floors: 4, windows: false, ridge: 6 };
+
+/** The garage in the style of the map's large buildings, with its doors and sign on the front wall. */
 function drawGarage(): Container {
-  const c = new Container();
-  const g = new Graphics()
-    .ellipse(PX * 0.6, PX * 0.95, PX * 1.1, PX * 0.25)
-    .fill({ color: 0x3c548c, alpha: 0.25 })
-    .rect(-PX * 0.35, -PX * 0.1, PX * 1.9, PX * 1.0)
-    .fill(0xa8382e)
-    .stroke({ width: 1, color: 0x4a1a14 })
-    .rect(PX * 0.05, PX * 0.25, PX * 1.1, PX * 0.65)
-    .fill(0x3a2a26)
-    .stroke({ width: 1, color: 0xf4f4f4 })
-    .poly([-PX * 0.55, 0, PX * 0.6, -PX * 0.75, PX * 1.75, 0])
-    .fill(0xfbfdff)
-    .stroke({ width: 1, color: 0x5b6270, join: "round" });
+  const { cx, cy, long, deep, turn } = GARAGE;
+  const u: [number, number] = [Math.cos(turn), Math.sin(turn)];
+  const v: [number, number] = [-u[1], u[0]];
+  const corner = (a: number, b: number): [number, number] => [cx + (u[0] * long * a + v[0] * deep * b) / 2, cy + (u[1] * long * a + v[1] * deep * b) / 2];
+  const b: LargeBuilding = { kind: "garage", roof: "gabled", pts: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)] };
+  const wallH = wallHeight(GARAGE_LOOK.floors);
+  const xs = b.pts.map((p) => p[0] * PX);
+  const ys = b.pts.map((p) => p[1] * PX);
+  const left = Math.min(...xs) - 3;
+  const top = Math.min(...ys) - wallH - GARAGE_LOOK.ridge! - 3;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil((Math.max(...xs) + 6 - left) * GARAGE_RES);
+  canvas.height = Math.ceil((Math.max(...ys) + 3 - top) * GARAGE_RES);
+  const g = canvas.getContext("2d")!;
+  g.scale(GARAGE_RES, GARAGE_RES);
+  g.translate(-left, -top);
+  drawBuilding(g, b, PX, "#fbfdff", GARAGE_LOOK);
+
+  // A point on the front wall: t from its west end to its east end, h above the ground, in pixels.
+  const [f0, f1] = [corner(-1, 1), corner(1, 1)];
+  const wallAt = (t: number, h: number): [number, number] => [(f0[0] + (f1[0] - f0[0]) * t) * PX, (f0[1] + (f1[1] - f0[1]) * t) * PX - h];
+  const quad = (t0: number, t1: number, h0: number, h1: number) => {
+    g.beginPath();
+    for (const [x, y] of [wallAt(t0, h0), wallAt(t1, h0), wallAt(t1, h1), wallAt(t0, h1)]) {
+      g.lineTo(x, y);
+    }
+    g.closePath();
+  };
+  const door = { t0: 0.1, t1: 0.68, h: wallH - 5.5 };
+  quad(door.t0, door.t1, 0, door.h);
+  g.fillStyle = "#3a2a26";
+  g.fill();
+  g.strokeStyle = "#f4f4f4";
+  g.lineWidth = 1;
+  g.stroke();
+  g.strokeStyle = "#6b5a50";
+  g.lineWidth = 0.6;
   for (let i = 1; i < 4; i++) {
-    g.moveTo(PX * 0.05, PX * (0.25 + i * 0.16)).lineTo(PX * 1.15, PX * (0.25 + i * 0.16));
+    const h = (door.h * i) / 4;
+    g.beginPath();
+    g.moveTo(...wallAt(door.t0 + 0.01, h));
+    g.lineTo(...wallAt(door.t1 - 0.01, h));
+    g.stroke();
   }
-  g.stroke({ width: 0.6, color: 0x6b5a50 });
+  quad(0.78, 0.88, 0, 6);
+  g.fillStyle = "#3a2a26";
+  g.fill();
+  quad(0.79, 0.87, 7.5, 9);
+  g.fillStyle = "#ffd75e";
+  g.fill();
+  const board = { t0: 0.06, t1: 0.94, h0: wallH - 5, h1: wallH - 0.8 };
+  quad(board.t0, board.t1, board.h0, board.h1);
+  g.fillStyle = "#8a2a22";
+  g.fill();
+  g.strokeStyle = "#4a1a14";
+  g.lineWidth = 0.8;
+  g.stroke();
+
+  const sprite = new Sprite(Texture.from(canvas));
+  sprite.scale.set(1 / GARAGE_RES);
+  sprite.position.set(left, top);
   const sign = new Text({
     text: "LØYPELAGET",
-    style: { fontFamily: "system-ui, sans-serif", fontSize: 5, fontWeight: "800", fill: 0xffffff },
+    style: { fontFamily: "system-ui, sans-serif", fontSize: 3.8, fontWeight: "800", fill: 0xffffff },
     resolution: 4,
   });
   sign.anchor.set(0.5, 0.5);
-  sign.position.set(PX * 0.6, PX * 0.08);
-  c.addChild(g, sign);
+  sign.position.set(...wallAt(0.5, (board.h0 + board.h1) / 2));
+  // Skewed rather than turned, so its letters stand upright on the wall.
+  sign.skew.set(0, turn);
+  const c = new Container();
+  c.addChild(sprite, sign);
   return c;
 }
 

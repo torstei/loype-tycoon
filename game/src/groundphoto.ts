@@ -3,6 +3,7 @@ import { hash } from "./render";
 import { Flag, Terrain } from "./terrain";
 import { Part, SNOWCAT, SNOWCAT_CAB, SNOWCAT_DASH, SNOWCAT_LIGHTS, SNOWCAT_SEAT, SNOWCAT_WINDOWS, type Vec3 } from "./snowcat";
 import { DOG_COLLAR, DOG_LEAD, DOG_SPACING, DOG_TAIL, DOGS, dogFrame } from "./dogmodel";
+import { buildingLook } from "./buildings";
 import { Bough, SPRUCE, SPRUCE_FAR } from "./spruce";
 import { RAIL_HEIGHT, CarPart, TRAIN_LIGHTS, TRAIN_SET } from "./train";
 import { OUTFIT_BIT, Role, SKIER_BELT, SKIER_HEADLAMP, SKIJORER, strideFrame, type Outfit } from "./skiermodel";
@@ -109,6 +110,28 @@ interface Segment {
   kind: "track" | "road" | "forest_road" | "rail";
   /** Track condition at the segment, for how the grooves look. */
   look?: Condition;
+}
+
+/** A simple polygon cut into triangles, for a flat roof over any footprint. */
+function earClip(pts: [number, number][]): [number, number][][] {
+  const ring = [...pts];
+  const area = ring.reduce((s, p, i) => s + p[0] * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * p[1], 0);
+  const turn = (a: [number, number], b: [number, number], c: [number, number]) => ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * Math.sign(area);
+  const inside = (p: [number, number], a: [number, number], b: [number, number], c: [number, number]) => turn(a, b, p) > 0 && turn(b, c, p) > 0 && turn(c, a, p) > 0;
+  const out: [number, number][][] = [];
+  while (ring.length > 3) {
+    const n = ring.length;
+    const ear = ring.findIndex((b, i) => {
+      const [a, c] = [ring[(i + n - 1) % n], ring[(i + 1) % n]];
+      return turn(a, b, c) > 0 && !ring.some((p) => p !== a && p !== b && p !== c && inside(p, a, b, c));
+    });
+    // A footprint that twists back on itself has no ear left: cut off any corner and carry on.
+    const i = ear < 0 ? 0 : ear;
+    out.push([ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]]);
+    ring.splice(i, 1);
+  }
+  out.push(ring);
+  return out;
 }
 
 /** Render a ground-level snapshot of the game world; a small software renderer with a depth buffer. */
@@ -614,8 +637,63 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
   const houseReach = Math.ceil(HOUSE_RANGE / TILE);
   for (let ty = cty0 - houseReach; ty <= cty0 + houseReach; ty++) {
     for (let tx = ctx0 - houseReach; tx <= ctx0 + houseReach; tx++) {
-      if (map.inside(tx, ty) && map.has(tx, ty, Flag.Building) && !map.has(tx, ty, Flag.Road)) {
+      if (map.inside(tx, ty) && map.has(tx, ty, Flag.Building) && !map.has(tx, ty, Flag.Road | Flag.LargeBuilding)) {
         house(tx, ty);
+      }
+    }
+  }
+  // Large buildings from their footprints: walls with a row of windows for each floor, under a snowy roof.
+  for (const b of map.buildings) {
+    const pts = b.pts.map(([x, y]): [number, number] => [x * TILE, y * TILE]);
+    const [mx, my] = [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+    if (!inView(mx, my, HOUSE_RANGE + 60)) {
+      continue;
+    }
+    const look = buildingLook(b);
+    const colour = tone(hex(parseInt(look.wall.slice(1), 16)));
+    const snow = tone(mix(shade, lit, 0.8));
+    const base = Math.min(...pts.map(([x, y]) => elevAt(x, y))) - 0.3;
+    const ridged = b.roof === "gabled" && pts.length === 4;
+    const wallH = ridged ? 3.5 + (look.floors - 1) * 3 : look.floors * 3.2 + 0.8;
+    const at = ([x, y]: [number, number], z: number) => toCam(x, y, base + z);
+    for (let i = 0; i < pts.length; i++) {
+      const [a, c] = [pts[i], pts[(i + 1) % pts.length]];
+      const len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+      const [nx, ny] = [(c[1] - a[1]) / len, (a[0] - c[0]) / len];
+      quad(at(a, 0), at(c, 0), at(c, wallH), at(a, wallH), scale(colour, 0.8 + 0.2 * Math.abs(nx * sun.x + ny * sun.y)));
+      if (!look.windows) {
+        continue;
+      }
+      // On both faces of the wall, a little proud of it, so whichever is outside shows them.
+      const n = Math.floor(len / 3.2);
+      for (let floor = 0; floor < look.floors; floor++) {
+        for (let k = 0; k < n; k++) {
+          const glowing = night > 0.3 && hash(Math.floor(mx), floor * 31 + k + i * 7, 83) < 0.6;
+          const glass: RGB = glowing ? [255, 214, 130] : tone([60, 70, 90]);
+          const t = (k + 0.5) / n;
+          const [wx, wy] = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t];
+          const [ex, ey] = [((c[0] - a[0]) / len) * 0.6, ((c[1] - a[1]) / len) * 0.6];
+          for (const side of [-0.06, 0.06]) {
+            const [ox, oy] = [nx * side, ny * side];
+            const z0 = floor * 3.2 + 1.1;
+            quad(at([wx - ex + ox, wy - ey + oy], z0), at([wx + ex + ox, wy + ey + oy], z0), at([wx + ex + ox, wy + ey + oy], z0 + 1.3), at([wx - ex + ox, wy - ey + oy], z0 + 1.3), glass);
+          }
+        }
+      }
+    }
+    if (ridged) {
+      const sides = [0, 1].map((i) => Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]));
+      const long = sides[0] >= sides[1] ? 0 : 1;
+      const rise = Math.min(6, 0.3 * Math.min(...sides));
+      const ridge = (i: number): [number, number] => [(pts[i % 4][0] + pts[(i + 1) % 4][0]) / 2, (pts[i % 4][1] + pts[(i + 1) % 4][1]) / 2];
+      for (const side of [long, long + 2]) {
+        const [a, c] = [pts[side], pts[(side + 1) % 4]];
+        quad(at(a, wallH), at(c, wallH), at(ridge(side + 1), wallH + rise), at(ridge(side + 3), wallH + rise), scale(snow, side === long ? 1 : 0.92));
+        triangle(at(c, wallH), at(pts[(side + 2) % 4], wallH), at(ridge(side + 1), wallH + rise), colour);
+      }
+    } else {
+      for (const [a, c, d] of earClip(pts)) {
+        triangle(at(a, wallH), at(c, wallH), at(d, wallH), snow);
       }
     }
   }

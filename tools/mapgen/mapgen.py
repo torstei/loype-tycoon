@@ -122,6 +122,12 @@ TRAFFIC_SHIFT = 8
 
 # Bit 10: a railway tile where a road or path crosses on the same level (planovergang).
 LEVEL_CROSSING = 1 << 10
+
+# Bit 11: a building tile with only part of a large building on it, which the game draws as one
+# building from its footprint in "buildings" rather than as a house on each tile.
+LARGE_BUILDING = 1 << 11
+# Square metres from which a building is large: a school, a barn, a block of flats.
+LARGE_BUILDING_M2 = 400
 TRAFFIC = {
     "motorway": 3, "trunk": 3, "primary": 3, "motorway_link": 3, "trunk_link": 3, "primary_link": 3,
     "secondary": 2, "tertiary": 2, "secondary_link": 2, "tertiary_link": 2,
@@ -297,6 +303,7 @@ def build_layers(region, osm):
     areas = {cls: [] for cls, _ in LANDCOVER_RULES}
     lines = {f: [] for f in (ROAD, FOREST_ROAD, RAIL, PATH, STREAM, PISTE)}
     buildings = []
+    large = []
     passages = []
     at_grade_rails = []
     at_grade_ways = []
@@ -313,7 +320,11 @@ def build_layers(region, osm):
         if "building" in tags:
             g = element_area(el)
             if g is not None:
-                buildings.append(utm(g))
+                g = utm(g)
+                if g.area >= LARGE_BUILDING_M2:
+                    large.append((g, tags))
+                else:
+                    buildings.append(g)
             continue
         for cls, rule in LANDCOVER_RULES:
             if matches(tags, rule):
@@ -372,10 +383,15 @@ def build_layers(region, osm):
             mask = rasterize(geoms, out_shape=shape, transform=transform, fill=0, default_value=1)
             terrain[mask == 1] = cls
 
-    if buildings:
-        mask = rasterize([mapping(g) for g in buildings if not g.is_empty], out_shape=shape,
-                         transform=transform, fill=0, default_value=1, all_touched=True)
-        flags[mask == 1] |= BUILDING
+    def touched(geoms):
+        geoms = [mapping(g) for g in geoms if not g.is_empty]
+        if not geoms:
+            return np.zeros(shape, dtype=bool)
+        return rasterize(geoms, out_shape=shape, transform=transform, fill=0, default_value=1, all_touched=True) == 1
+
+    small_tiles, large_tiles = touched(buildings), touched([g for g, _ in large])
+    flags[small_tiles | large_tiles] |= BUILDING
+    flags[large_tiles & ~small_tiles] |= LARGE_BUILDING
     for flag, geoms in lines.items():
         geoms = [mapping(g) for g in geoms if not g.is_empty]
         if geoms:
@@ -412,7 +428,8 @@ def build_layers(region, osm):
                     flags[r, c] |= LEVEL_CROSSING
 
     pois = [p for p in pois if p is not None]
-    return terrain, flags, pois, vector_lines(region, lines) + named_roads(region, road_names) + ploughable_lines(region, ploughable), ploughing
+    return (terrain, flags, pois, vector_lines(region, lines) + named_roads(region, road_names) + ploughable_lines(region, ploughable),
+            ploughing, large_buildings(region, large))
 
 
 def level_crossings(rails, ways):
@@ -453,6 +470,32 @@ def named_roads(region, road_names):
                 if label:
                     entry["name"] = label
                 out.append(entry)
+    return out
+
+
+# Large buildings drawn as a long box under a ridged roof, like a barn; the rest get a flat roof.
+GABLED = {"barn", "farm_auxiliary", "farm", "stable", "cowshed", "house", "detached", "church"}
+
+
+def large_buildings(region, large):
+    """Large buildings' footprints in tile units, with what they are and how many floors they have."""
+    top = region.max_y
+    out = []
+    for g, tags in large:
+        for part in getattr(g, "geoms", [g]):
+            if part.geom_type != "Polygon" or part.area < LARGE_BUILDING_M2 / 4:
+                continue
+            gabled = tags["building"] in GABLED
+            outline = part.minimum_rotated_rectangle if gabled else part.simplify(0.5)
+            pts = [[round((x - region.min_x) / region.tile_m, 2), round((top - y) / region.tile_m, 2)]
+                   for x, y in outline.exterior.coords[:-1]]
+            entry = {"kind": tags["building"], "roof": "gabled" if gabled else "flat", "pts": pts}
+            levels = tags.get("building:levels", "")
+            if levels.isdigit() and 0 < int(levels) < 20:
+                entry["levels"] = int(levels)
+            if tags.get("name"):
+                entry["name"] = tags["name"]
+            out.append(entry)
     return out
 
 
@@ -680,7 +723,7 @@ def main():
     cabins = fetch_osm(region, bbox_latlon(region), cabin_query, "cabins")
     alpine = fetch_osm(region, bbox_latlon(region), alpine_query, "alpine")
     elev = fetch_dtm(region)
-    terrain, flags, pois, lines, ploughing = build_layers(region, osm)
+    terrain, flags, pois, lines, ploughing, buildings = build_layers(region, osm)
     pois += cabin_pois(region, cabins)
 
     doc = {
@@ -697,6 +740,7 @@ def main():
         "elevation": np.round(elev).astype(int).ravel().tolist(),
         "pois": pois,
         "lines": lines,
+        "buildings": buildings,
         "alpine": alpine_features(region, alpine),
         "ploughing": ploughing,
         "attribution": "© OpenStreetMap contributors (ODbL); elevation © Kartverket (CC BY 4.0)",

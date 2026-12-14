@@ -21,6 +21,17 @@ export interface AlpineSlope {
   pts: [number, number][];
 }
 
+/** A building too big to stand for one house on a tile: a school, a barn, a block of flats. */
+export interface LargeBuilding {
+  /** The OSM building tag: school, barn, apartments … */
+  kind: string;
+  roof: "flat" | "gabled";
+  /** Footprint in tile units; a gabled one is a rectangle. */
+  pts: [number, number][];
+  levels?: number;
+  name?: string;
+}
+
 export interface MapLine {
   /** road_name lines are not drawn; they only say which road is where. */
   kind: "road" | "forest_road" | "rail" | "path" | "stream" | "piste" | "road_name";
@@ -62,6 +73,7 @@ interface MapDocument {
   elevation: number[];
   pois: Poi[];
   lines: MapLine[];
+  buildings?: LargeBuilding[];
   alpine?: { lifts: AlpineLift[]; slopes: AlpineSlope[] };
   /** Tiles of forest road ploughed each winter, by the year the winter starts. */
   ploughing?: Record<string, number[]>;
@@ -84,6 +96,7 @@ export class GameMap {
   readonly elevation: Int16Array;
   readonly pois: Poi[];
   readonly lines: MapLine[];
+  readonly buildings: LargeBuilding[];
   readonly alpine: { lifts: AlpineLift[]; slopes: AlpineSlope[] } | undefined;
   readonly attribution: string;
   private readonly ploughing: Record<string, number[]>;
@@ -106,6 +119,7 @@ export class GameMap {
     this.elevation = Int16Array.from(doc.elevation);
     this.pois = doc.pois;
     this.lines = doc.lines;
+    this.buildings = doc.buildings ?? [];
     this.alpine = doc.alpine;
     this.attribution = doc.attribution;
     this.ploughing = doc.ploughing ?? {};

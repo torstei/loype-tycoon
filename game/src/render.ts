@@ -1,3 +1,4 @@
+import { buildingBounds, buildingFoot, drawBuilding } from "./buildings";
 import { GameMap, MapLine } from "./map";
 import { bareGround, blend, cover, Ground, meltNeed } from "./melt";
 import { Flag, Terrain } from "./terrain";
@@ -589,12 +590,15 @@ function drawSprites(map: GameMap, ctx: CanvasRenderingContext2D, cls: Uint8Arra
   const { slope, elev, need } = fields;
   const W = rect.w * PX;
   const H = rect.h * PX;
-  const items: { x: number; y: number; img: HTMLCanvasElement; shadow: number }[] = [];
+  const items: { x: number; y: number; img?: HTMLCanvasElement; draw?: () => void; shadow: number }[] = [];
   for (let ty = rect.y; ty < rect.y + rect.h; ty++) {
     for (let tx = rect.x; tx < rect.x + rect.w; tx++) {
       const flags = map.flags[map.index(tx, ty)];
       const t = map.terrainAt(tx, ty);
       const look = ground && ground.depthAt(elev[map.index(tx, ty)]) < need[map.index(tx, ty)] ? "bare" : "snowy";
+      if (flags & Flag.LargeBuilding) {
+        continue;
+      }
       if (flags & Flag.Building && !(flags & Flag.Road)) {
         const img = HOUSES[look][Math.floor(hash(tx, ty, 5) * WALLS.length)];
         items.push({ ...housePosition(tx, ty), img, shadow: 6 });
@@ -631,17 +635,31 @@ function drawSprites(map: GameMap, ctx: CanvasRenderingContext2D, cls: Uint8Arra
       }
     }
   }
+  const [rx0, ry0, rx1, ry1] = [rect.x * PX, rect.y * PX, (rect.x + rect.w) * PX, (rect.y + rect.h) * PX];
+  for (const b of map.buildings) {
+    const box = buildingBounds(b, PX);
+    if (box.x1 < rx0 || box.x0 > rx1 || box.y1 < ry0 || box.y0 > ry1) {
+      continue;
+    }
+    const [cx, cy] = b.pts[0].map(Math.floor);
+    const bare = ground && map.inside(cx, cy) && ground.depthAt(elev[map.index(cx, cy)]) < need[map.index(cx, cy)];
+    items.push({ ...buildingFoot(b, PX), draw: () => drawBuilding(ctx, b, PX, bare ? "#4a4a50" : "#fbfdff"), shadow: 0 });
+  }
   // Order by position alone, so overlapping sprites stack the same way in every chunk.
   items.sort((a, b) => a.y - b.y || a.x - b.x);
   ctx.fillStyle = "rgba(60, 84, 140, 0.22)";
   for (const it of items) {
-    if (it.shadow > 0) {
+    if (it.img && it.shadow > 0) {
       ctx.beginPath();
       ctx.ellipse(it.x + it.img.width / 2 + 2.5, it.y - 1, it.shadow, it.shadow * 0.4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
   }
   for (const it of items) {
-    ctx.drawImage(it.img, Math.round(it.x), Math.round(it.y - it.img.height));
+    if (it.img) {
+      ctx.drawImage(it.img, Math.round(it.x), Math.round(it.y - it.img.height));
+    } else {
+      it.draw?.();
+    }
   }
 }
