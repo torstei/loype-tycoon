@@ -1,6 +1,7 @@
 import { Texture } from "pixi.js";
 import { DOGS } from "./dogmodel";
 import { OUTFIT_BIT, Role, SKIER_HEADLAMP, SKIER_STRIDES, type Outfit } from "./skiermodel";
+import { CarPart, TRAIN_SET } from "./train";
 
 /** Map units per metre of the model, so a skier stands about as tall as the drawn figures did. */
 export const UNITS_PER_METRE = 8;
@@ -12,6 +13,11 @@ export interface BakeView {
   skiLength: number;
   /** Outline width in pixels. */
   outline: number;
+  /**
+   * Lay the ground out flat as the map does, with height drawn upwards, instead of seen from
+   * `elevation`: a long model then lies along the line it follows on the map at any heading.
+   */
+  flatGround?: boolean;
 }
 
 /** The map's view, crisp at the closest zoom. Full-length skis would outreach the figure on the map. */
@@ -88,6 +94,26 @@ export function bakeDog(dog: number, heading: number, frame: number, view: BakeV
   return bakeMesh(DOGS.frames[frame], DOGS.indices, (t) => [coat[t * 3], coat[t * 3 + 1], coat[t * 3 + 2]], heading, view);
 }
 
+/** The map shows the train a little longer than life and much stouter, so it stands out along the line. */
+export const TRAIN_MAP = { pxPerMetre: 0.84, stout: 2.2, supersample: 3 };
+const TRAIN_VIEW: BakeView = { elevation: MAP_VIEW.elevation, scale: TRAIN_MAP.pxPerMetre * TRAIN_MAP.supersample, skiLength: 1, outline: 3, flatGround: true };
+/** Headings baked round the compass for a carriage: a long one shows a coarser step as a kink in the line. */
+const TRAIN_HEADINGS = 32;
+const TRAIN_ROOF: RGB = [214, 58, 54];
+const TRAIN_BELLOWS: RGB = [120, 122, 130];
+
+/** Carriage `index` of the train facing `heading`, stretched across by TRAIN_MAP.stout. */
+export function bakeCarriage(index: number, heading: number, view: BakeView = TRAIN_VIEW): Baked {
+  const m = TRAIN_SET[index];
+  const positions = m.positions.slice();
+  for (let i = 0; i < positions.length; i += 3) {
+    positions[i + 1] *= TRAIN_MAP.stout;
+    positions[i + 2] *= TRAIN_MAP.stout;
+  }
+  return bakeMesh(positions, m.indices, (t) =>
+    m.flags[t] & CarPart.ROOF ? TRAIN_ROOF : m.flags[t] & CarPart.BELLOWS ? TRAIN_BELLOWS : [m.colours[t * 3], m.colours[t * 3 + 1], m.colours[t * 3 + 2]], heading, view);
+}
+
 /**
  * A model (metres, x forward, y left, z up) facing `heading` as seen from `view`, in two tones with
  * an outline. `colourOf` gives a triangle's colour, or null to leave it out.
@@ -106,7 +132,8 @@ function bakeMesh(positions: Float32Array, indices: Uint16Array, colourOf: (t: n
     const [a, b, z] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
     const [wx, wy] = [ux * a + lx * b, uy * a + ly * b];
     world.set([wx, wy, z], i * 3);
-    const [sx, sy, d] = [wx * px, (wy * se - z * ce) * px, wy * ce + z * se];
+    // The viewer looks along (0, ce, se), or (0, ce, 1) over flat ground: points along that line share a pixel.
+    const [sx, sy, d] = view.flatGround ? [wx * px, (wy - z * ce) * px, wy * ce + z] : [wx * px, (wy * se - z * ce) * px, wy * ce + z * se];
     screen.set([sx, sy, d], i * 3);
     [minX, maxX, minY, maxY] = [Math.min(minX, sx), Math.max(maxX, sx), Math.min(minY, sy), Math.max(maxY, sy)];
   }
@@ -133,7 +160,7 @@ function bakeMesh(positions: Float32Array, indices: Uint16Array, colourOf: (t: n
     const nz = e2[0] * e1[1] - e2[1] * e1[0];
     const len = Math.hypot(nx, ny, nz) || 1;
     // Facing away from a viewer to the south and above.
-    if ((ny * ce + nz * se) / len < -0.02) {
+    if ((ny * ce + nz * (view.flatGround ? 1 : se)) / len < -0.02) {
       continue;
     }
     const lit = (nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]) / len;
@@ -202,7 +229,7 @@ function bakeMesh(positions: Float32Array, indices: Uint16Array, colourOf: (t: n
 
 type Sprite = { texture: Texture; footX: number; footY: number };
 const baked = new Map<string, Sprite>();
-const compass = (heading: number) => ((Math.round((heading / (Math.PI * 2)) * HEADINGS) % HEADINGS) + HEADINGS) % HEADINGS;
+const compass = (heading: number, steps = HEADINGS) => ((Math.round((heading / (Math.PI * 2)) * steps) % steps) + steps) % steps;
 
 /** A baked frame, made the first time it is asked for and shared after that. */
 function cached(key: string, bake: () => Baked): Sprite {
@@ -229,6 +256,17 @@ export function dogFrame(dog: number, heading: number, phase: number): Sprite {
   const n = DOGS.frames.length;
   const f = ((Math.floor(phase * n) % n) + n) % n;
   return cached(`dog/${dog}/${h}/${f}`, () => bakeDog(dog, (h / HEADINGS) * Math.PI * 2, f));
+}
+
+/**
+ * Carriage `index`'s map sprite nearest a heading, and the turn that is left over, small enough to
+ * make up by turning the sprite.
+ */
+export function carriageFrame(index: number, heading: number): Sprite & { turn: number } {
+  const h = compass(heading, TRAIN_HEADINGS);
+  const baked = (h / TRAIN_HEADINGS) * Math.PI * 2;
+  const turn = Math.atan2(Math.sin(heading - baked), Math.cos(heading - baked));
+  return { ...cached(`carriage/${index}/${h}`, () => bakeCarriage(index, baked)), turn };
 }
 
 /** Where a point on a model facing `heading` shows on the map, in map units from its origin before the model's scale. */

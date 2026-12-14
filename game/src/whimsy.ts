@@ -1,9 +1,11 @@
-import { Container, Graphics, Text } from "pixi.js";
+import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { GameMap } from "./map";
+import { carriageFrame, TRAIN_MAP } from "./modelsprites";
 import { hash, housePosition, PX } from "./render";
 import { remoteness } from "./remote";
 import { Flag, Terrain } from "./terrain";
 import { TrackNetwork } from "./tracks";
+import { TRAIN_SET } from "./train";
 
 export interface View {
   x0: number;
@@ -378,30 +380,24 @@ function railPath(map: GameMap): [number, number][] {
       }
     }
   }
-  return chain;
+  // A stub that goes out and comes straight back, where pieces of line overlap, would fold the train.
+  const path: [number, number][] = [];
+  for (const p of chain) {
+    path.push(p);
+    while (path.length >= 3 && near(path[path.length - 1], path[path.length - 3])) {
+      path.splice(path.length - 2, 2);
+    }
+  }
+  return path;
 }
 
-function drawCarriage(front: boolean, back: boolean): Graphics {
-  const g = new Graphics()
-    .roundRect(-10, -4, 20, 8, 3)
-    .fill(0xc8342b)
-    .stroke({ width: 1, color: 0x5a1612 })
-    .rect(-8.5, -1.2, 17, 2.4)
-    .fill(0xfafafa)
-    .rect(-7, -3, 14, 1)
-    .fill(0x8f97a3);
-  if (front) {
-    g.roundRect(7, -3, 2.5, 6, 1).fill(0x23323d);
-  }
-  if (back) {
-    g.roundRect(-9.5, -3, 2.5, 6, 1).fill(0x23323d);
-  }
-  return g;
-}
+/** Each joint of the train, from the tip of the leading nose back, in map pixels. */
+const JOINTS = TRAIN_SET.reduce((at, car) => [...at, at[at.length - 1] + car.length * TRAIN_MAP.pxPerMetre], [0]);
 
 class Train {
   readonly sprite = new Container();
-  private readonly cars: Graphics[];
+  private readonly cars: Sprite[];
+  private placed: { x: number; y: number; angle: number }[] = [];
   private readonly cumulative: number[] = [0];
   private readonly stops: number[];
   private d: number;
@@ -433,9 +429,11 @@ class Train {
         return bestD < PX * 4 ? this.cumulative[best] : -1;
       })
       .filter((d) => d >= 0);
-    this.cars = [0, 1, 2, 3].map((i) => drawCarriage(i === 0, i === 3));
+    this.cars = TRAIN_SET.map(() => new Sprite());
+    this.sprite.sortableChildren = true;
     this.sprite.addChild(...this.cars);
     this.d = this.length * 0.1;
+    this.place();
   }
 
   private at(d: number): { x: number; y: number; angle: number } {
@@ -465,7 +463,32 @@ class Train {
 
   /** Each carriage's middle and heading in world pixels, the leading one first. */
   carriages(): { x: number; y: number; angle: number }[] {
-    return this.cars.map((car) => ({ x: car.x, y: car.y, angle: car.rotation }));
+    return this.placed;
+  }
+
+
+  /** Each carriage hangs between its joints; the last one is turned round, its cab at the back. */
+  private place() {
+    const lead = JOINTS[1] / 2;
+    const tail = JOINTS[JOINTS.length - 1] - lead;
+    // At the ends of the line the whole train stays on the rails rather than bunching up there.
+    const [lo, hi] = this.dir > 0 ? [tail, this.length - lead] : [lead, this.length - tail];
+    const d = Math.max(lo, Math.min(hi, this.d));
+    this.placed = this.cars.map((car, i) => {
+      const a = this.at(d + this.dir * (lead - JOINTS[i]));
+      const b = this.at(d + this.dir * (lead - JOINTS[i + 1]));
+      const x = (a.x + b.x) / 2;
+      const y = (a.y + b.y) / 2;
+      const ahead = Math.atan2(a.y - b.y, a.x - b.x);
+      const frame = carriageFrame(i, i === this.cars.length - 1 ? ahead + Math.PI : ahead);
+      car.texture = frame.texture;
+      car.pivot.set(frame.footX, frame.footY);
+      car.scale.set(1 / TRAIN_MAP.supersample);
+      car.rotation = frame.turn;
+      car.position.set(x, y);
+      car.zIndex = y;
+      return { x, y, angle: this.dir > 0 ? ahead : ahead + Math.PI };
+    });
   }
 
   update(dt: number) {
@@ -495,11 +518,7 @@ class Train {
         this.wait = 6;
       }
     }
-    this.cars.forEach((car, i) => {
-      const p = this.at(this.d - this.dir * i * 21);
-      car.position.set(p.x, p.y);
-      car.rotation = p.angle;
-    });
+    this.place();
   }
 }
 

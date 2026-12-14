@@ -1,0 +1,7 @@
+# A middle carriage with the pantograph on its roof. Follows train.sculta and plain.sculta.
+
+pantograph = [box(1.6, 1.4, 0.18, at=(3, 0, top + 0.05)), box(0.08, 1.9, 0.08, at=(3, 0, top + 1.1))]
+  | mat("steel", color=(0.55, 0.57, 0.6), metallic=0.5, roughness=0.4)
+
+pantograph_arms = [box(1.5, 0.08, 0.08, at=(3, (j % 2) - 0.5, top + 0.55), rot=(0, 80 * (j // 2) - 40, 0)) for j in range(4)]
+  | mat("steel", color=(0.55, 0.57, 0.6), metallic=0.5, roughness=0.4)

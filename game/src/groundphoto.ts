@@ -4,6 +4,7 @@ import { Flag, Terrain } from "./terrain";
 import { Part, SNOWCAT, SNOWCAT_CAB, SNOWCAT_DASH, SNOWCAT_LIGHTS, SNOWCAT_SEAT, SNOWCAT_WINDOWS, type Vec3 } from "./snowcat";
 import { DOG_COLLAR, DOG_LEAD, DOG_SPACING, DOG_TAIL, DOGS, dogFrame } from "./dogmodel";
 import { Bough, SPRUCE, SPRUCE_FAR } from "./spruce";
+import { RAIL_HEIGHT, CarPart, TRAIN_LIGHTS, TRAIN_SET } from "./train";
 import { OUTFIT_BIT, Role, SKIER_BELT, SKIER_HEADLAMP, SKIJORER, strideFrame, type Outfit } from "./skiermodel";
 import { Condition, TrackNetwork } from "./tracks";
 
@@ -839,35 +840,56 @@ export function groundPhoto(shot: GroundShot): HTMLCanvasElement {
       } else if (subject.kind === "snowcat") {
         snowcatAt(mx, my, subject.heading ?? Math.atan2(fy, fx)).draw(false);
       } else if (subject.kind === "train") {
-        const body = tone([176, 36, 42]);
-        const glass: RGB = night > 0.3 ? [255, 214, 130] : tone([46, 56, 74]);
-        (subject.cars ?? [[subject.x, subject.y, 0]]).forEach(([tx, ty, angle], i) => {
-          const [carX, carY] = [tx * TILE, ty * TILE];
-          const base = elevAt(carX, carY) + 0.4;
-          const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
-          const [vx, vy] = [-uy, ux];
-          const [hl, hw, floor, top] = [14.5, 1.6, 0.9, 4.1];
-          const at = (a: number, b: number, z: number) => toCam(carX + ux * a + vx * b, carY + uy * a + vy * b, base + z);
-          for (const s of [-1, 1]) {
-            quad(at(-hl, s * hw * 0.92, 0.25), at(hl, s * hw * 0.92, 0.25), at(hl, s * hw * 0.92, floor), at(-hl, s * hw * 0.92, floor), tone([40, 40, 46]));
-            quad(at(-hl, s * hw, floor), at(hl, s * hw, floor), at(hl, s * hw, top), at(-hl, s * hw, top), scale(body, s > 0 ? 1 : 0.84));
-            const out = s * (hw + 0.04);
-            quad(at(-hl + 1.4, out, 2.25), at(hl - 1.4, out, 2.25), at(hl - 1.4, out, 3.25), at(-hl + 1.4, out, 3.25), glass);
-            for (const d of [-hl * 0.62, hl * 0.62]) {
-              quad(at(d - 0.65, out * 1.01, floor + 0.1), at(d + 0.65, out * 1.01, floor + 0.1), at(d + 0.65, out * 1.01, 3.4), at(d - 0.65, out * 1.01, 3.4), tone([196, 200, 206]));
+        // The map's carriages give the line the train follows; the train's own carriages hang
+        // along it from joint to joint, from the tip of the leading nose back.
+        const cars = (subject.cars ?? [[subject.x, subject.y, 0]]).map(([x, y, a]) => [x * TILE, y * TILE, a] as const);
+        const reach = cars.length > 1 ? Math.hypot(cars[1][0] - cars[0][0], cars[1][1] - cars[0][1]) / 2 : TRAIN_SET[0].length;
+        const [first, end] = [cars[0], cars[cars.length - 1]];
+        const line: [number, number][] = [
+          [first[0] + Math.cos(first[2]) * reach, first[1] + Math.sin(first[2]) * reach],
+          ...cars.map(([x, y]): [number, number] => [x, y]),
+          [end[0] - Math.cos(end[2]) * reach, end[1] - Math.sin(end[2]) * reach],
+        ];
+        const along = (d: number): [number, number] => {
+          for (let j = 1; j < line.length; j++) {
+            const [a, b] = [line[j - 1], line[j]];
+            const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+            if (d <= len || j === line.length - 1) {
+              const t = len ? d / len : 0;
+              return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
             }
-            quad(at(-hl, s * hw, top), at(hl, s * hw, top), at(hl, 0, top + 0.4), at(-hl, 0, top + 0.4), tone(scale([214, 218, 226], s > 0 ? 1 : 0.9)));
+            d -= len;
           }
-          for (const e of [-1, 1]) {
-            const lead = i === 0 && e > 0;
-            quad(at(e * hl, -hw, floor), at(e * hl, hw, floor), at(e * hl, hw, top), at(e * hl, -hw, top), lead ? tone([236, 194, 36]) : scale(body, 0.7));
-            if (lead) {
-              quad(at(hl + 0.05, -hw * 0.8, 2.5), at(hl + 0.05, hw * 0.8, 2.5), at(hl + 0.05, hw * 0.8, 3.6), at(hl + 0.05, -hw * 0.8, 3.6), tone([34, 40, 52]));
-              if (night > 0.2) {
-                for (const side of [-1, 1]) {
-                  glows.push({ mx: carX + ux * (hl + 0.2) + vx * side, my: carY + uy * (hl + 0.2) + vy * side, mz: base + 1.4, colour: [255, 244, 210], size: 0.25 });
-                }
-              }
+          return line[0];
+        };
+        let joint = 0;
+        TRAIN_SET.forEach((model, i) => {
+          const last = i === TRAIN_SET.length - 1;
+          // The last carriage has its cab, its model's front, at the back of the train.
+          const [ahead, behind] = [along(joint), along(joint + model.length)];
+          joint += model.length;
+          const [nose, tail] = last ? [behind, ahead] : [ahead, behind];
+          const chord = Math.hypot(nose[0] - tail[0], nose[1] - tail[1]) || 1;
+          const [ux, uy] = [(nose[0] - tail[0]) / chord, (nose[1] - tail[1]) / chord];
+          const [mx, my] = [(nose[0] + tail[0]) / 2, (nose[1] + tail[1]) / 2];
+          // Pitched with the rails from one end to the other, but never rolled.
+          const [up, down] = [elevAt(...nose), elevAt(...tail)];
+          const world = (a: number, b: number, z: number): Vec3 =>
+            [mx + ux * a + uy * b, my + uy * a - ux * b, (up + down) / 2 + (a * (up - down)) / chord + z + RAIL_HEIGHT];
+          const lamp = i === 0 ? CarPart.HEAD : CarPart.TAIL;
+          const shining = (t: number) => (!!(model.flags[t] & CarPart.WINDOW) && night > 0.3) || (!!(model.flags[t] & lamp) && night > 0.2);
+          drawMesh(world, model.positions, model.indices, (t) => {
+            const flags = model.flags[t];
+            if (shining(t)) {
+              return flags & CarPart.WINDOW ? [255, 214, 130] : flags & CarPart.HEAD ? [255, 248, 225] : [255, 40, 30];
+            }
+            return [model.colours[t * 3], model.colours[t * 3 + 1], model.colours[t * 3 + 2]];
+          }, shining);
+          if ((i === 0 || last) && night > 0.2) {
+            const [lamps, colour, size]: [Vec3[], RGB, number] = i === 0 ? [TRAIN_LIGHTS.head, [255, 244, 210], 0.25] : [TRAIN_LIGHTS.tail, [255, 40, 30], 0.14];
+            for (const p of lamps) {
+              const [gx, gy, gz] = world(...p);
+              glows.push({ mx: gx, my: gy, mz: gz, colour, size });
             }
           }
         });
